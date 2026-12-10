@@ -1,0 +1,89 @@
+import {
+  addDays,
+  differenceInCalendarDays,
+  format,
+  startOfDay,
+} from "date-fns";
+import type { Task } from "./types";
+
+export const ROW_HEIGHT = 60;
+export const DAYS = 731;
+export const dateLabel = (value: string | Date) =>
+  format(new Date(value), "MM/dd HH:mm");
+export const inputDate = (value: string | null) =>
+  value ? format(new Date(value), "yyyy-MM-dd'T'HH:mm") : "";
+export function timelineStart(today: Date) {
+  return addDays(startOfDay(today), -365);
+}
+export function dateToX(value: Date | string, start: Date, dayWidth: number) {
+  const date = new Date(value);
+  // Calendar-day positions, not elapsed 24h intervals: stable through DST.
+  const fraction = (date.getHours() * 60 + date.getMinutes()) / 1440;
+  return (differenceInCalendarDays(date, start) + fraction) * dayWidth;
+}
+export function shiftDate(value: string, days: number) {
+  return addDays(new Date(value), days).toISOString();
+}
+export function isOverdue(task: Task, now: Date) {
+  return (
+    task.status !== "completed" &&
+    new Date(task.planned_end).getTime() < now.getTime()
+  );
+}
+export function validateTask(task: Task): string | null {
+  if (!task.title.trim()) return "請填寫工作名稱";
+  const start = new Date(task.planned_start).getTime(),
+    end = new Date(task.planned_end).getTime();
+  if (!Number.isFinite(start) || !Number.isFinite(end))
+    return "請填寫有效的預計起訖時間";
+  if (end < start) return "預計完成時間不得早於開始時間";
+  if (task.actual_start && !Number.isFinite(Date.parse(task.actual_start)))
+    return "實際開始時間無效";
+  if (task.actual_end && !Number.isFinite(Date.parse(task.actual_end)))
+    return "實際完成時間無效";
+  if (
+    task.actual_start &&
+    task.actual_end &&
+    new Date(task.actual_end) < new Date(task.actual_start)
+  )
+    return "實際完成時間不得早於實際開始時間";
+  if (
+    !Number.isFinite(task.progress) ||
+    task.progress < 0 ||
+    task.progress > 100
+  )
+    return "完成度須介於 0 到 100";
+  if (!Number.isFinite(task.estimated_hours) || task.estimated_hours < 0)
+    return "預估工時不得為負數";
+  return null;
+}
+export function completeTask(task: Task): Task {
+  return {
+    ...task,
+    status: "completed",
+    progress: 100,
+    actual_end: task.actual_end || new Date().toISOString(),
+  };
+}
+export function newTask(): Task {
+  const start = new Date();
+  start.setMinutes(0, 0, 0);
+  return {
+    id: crypto.randomUUID(),
+    title: "",
+    description: "",
+    project_id: null,
+    assignee_id: null,
+    planned_start: start.toISOString(),
+    planned_end: addDays(start, 1).toISOString(),
+    actual_start: null,
+    actual_end: null,
+    estimated_hours: 0,
+    priority: "medium",
+    status: "not_started",
+    progress: 0,
+    latest_update: "",
+    notes: "",
+    updated_at: new Date().toISOString(),
+  };
+}
