@@ -5,6 +5,32 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByRole("region", { name: /工作甘特圖/ })).toBeVisible();
 });
 
+test("Vercel-inspired monochrome theme preserves semantic status colors", async ({
+  page,
+}) => {
+  await expect(page.locator(".workspace")).toHaveCSS(
+    "background-color",
+    "rgb(0, 0, 0)",
+  );
+  await expect(page.locator(".heading-actions .primary")).toHaveCSS(
+    "background-color",
+    "rgb(237, 237, 237)",
+  );
+  await expect(page.locator(".heading-actions .primary")).toHaveCSS(
+    "color",
+    "rgb(10, 10, 10)",
+  );
+  await expect(page.locator(".today-line")).toHaveCSS(
+    "background-color",
+    "rgb(229, 72, 77)",
+  );
+  await page.getByRole("button", { name: "新增工作", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCSS(
+    "background-color",
+    "rgb(10, 10, 10)",
+  );
+});
+
 test("today is centered, manual browsing pauses following, today restores it", async ({
   page,
 }) => {

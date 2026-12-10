@@ -73,7 +73,7 @@ export function createDemoStore(): Store {
   const projects = projectNames.map((name, i) => ({
     id: crypto.randomUUID(),
     name,
-    color: ["#9c94ef", "#6ea9de", "#6dbca6", "#d3ab68", "#bb8bc9"][i],
+    color: ["#ededed", "#52a8ff", "#45dec4", "#ffb224", "#a1a1a1"][i],
     archived: false,
   }));
   const assignees = [

@@ -347,7 +347,7 @@ export function Manager({
   onSave(item: Project | Assignee): Promise<void>;
 }) {
   const [name, setName] = useState(""),
-    [color, setColor] = useState("#8b85f5");
+    [color, setColor] = useState("#ededed");
   const [personKind, setPersonKind] = useState<Assignee["kind"]>("colleague");
   const [error, setError] = useState(""),
     [editing, setEditing] = useState<string | null>(null);

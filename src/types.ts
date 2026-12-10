@@ -1,9 +1,9 @@
 export const statuses = {
-  not_started: { label: "尚未開始", color: "#858791" },
-  in_progress: { label: "進行中", color: "#8b85f5" },
-  waiting: { label: "等待回覆", color: "#d6ae62" },
-  blocked: { label: "遇到阻礙", color: "#e57883" },
-  completed: { label: "已完成", color: "#66bba0" },
+  not_started: { label: "尚未開始", color: "#a1a1a1" },
+  in_progress: { label: "進行中", color: "#52a8ff" },
+  waiting: { label: "等待回覆", color: "#ffb224" },
+  blocked: { label: "遇到阻礙", color: "#ff6369" },
+  completed: { label: "已完成", color: "#45dec4" },
 } as const;
 export type Status = keyof typeof statuses;
 export const priorities = {

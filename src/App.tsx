@@ -424,7 +424,7 @@ export default function App() {
         )}
         <section className="page-heading">
           <div>
-            <div className="eyebrow">A LITTLE CLARITY, EVERY DAY</div>
+            <div className="eyebrow">WORK / TIMELINE</div>
             <h1>
               工作時間軸<span className="count-badge">{data.tasks.length}</span>
             </h1>
@@ -472,7 +472,7 @@ export default function App() {
               setOnlyOverdue(false);
             }}
           >
-            <i className="purple" />
+            <i className="blue" />
             進行中 <strong>{counts.progress}</strong>
           </button>
           <button
