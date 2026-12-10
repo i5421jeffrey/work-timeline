@@ -1,0 +1,107 @@
+# Work Timeline
+
+以今天為中心的個人工作與專案進度管理系統。全新深色介面，視覺參考 Linear 應用程式的克制、緊湊與清晰層次；不使用其品牌素材。
+
+- 網站：<https://i5421jeffrey.github.io/work-timeline/>
+- 原始碼：<https://github.com/i5421jeffrey/work-timeline>
+- 下載：<https://github.com/i5421jeffrey/work-timeline/archive/refs/heads/main.zip>
+
+## 目前能力
+
+- 今天紅線預設置於時間軸可視區中央；跨日自動左移，工作日期不變。
+- 手動水平瀏覽暫停跟隨；「回到今天」恢復。日／週／月尺度與縮放。
+- 固定工作名稱／負責人欄、虛擬化工作列、桌面拖曳及兩端調整排程。
+- 工作完整欄位、新增／編輯／刪除確認／完成、狀態、完成百分比與逾期提醒。
+- 專案與負責人新增、改名、封存／停用與恢復。
+- 專案／負責人／狀態／優先級篩選、文字搜尋及起訖時間等排序。
+- 進度備註與工作異動歷程。工作與備註在同一資料庫交易儲存。
+- Supabase 電子郵件＋密碼登入、雲端持久化及列層級存取控制（RLS）。
+- JSON 資料匯出，桌面與手機介面。
+
+**未設定 Supabase 時，網站只有可操作的示範模式。示範資料只存在記憶體，重新整理後重置，不能用來儲存真實工作。** 已設定的網站先顯示登入，也能另外開啟示範；兩者完全隔離。
+
+## 本機開發
+
+需求：Node.js 24 LTS、npm。
+
+```sh
+npm ci
+cp .env.example .env
+npm run dev
+```
+
+在 `.env` 設定自己的 Supabase URL 與 **publishable key**（舊專案也可使用 anon key）；沒有設定時使用示範模式。
+
+```sh
+npm test
+npm run build
+npx playwright install chromium webkit
+npm run test:e2e
+npm run preview
+```
+
+`npm test` 包含日期／狀態／示範資料測試，以及在 PGlite PostgreSQL 中執行完整 migration 的 RLS、交易與跨帳號關聯測試。PGlite 測試以模擬 `auth.uid()` 驗證資料庫規則，不等同於實際 Supabase Auth／PostgREST 連線測試。
+
+端對端測試使用獨立、無憑證的 `dist-test` 示範建置，不讀寫真實資料；涵蓋桌面 Chromium、手機 Chromium 與 iPhone 尺寸 WebKit。這是瀏覽器模擬，不取代實機 iPhone 驗收。
+
+## 設定新的 Supabase 專案
+
+1. 在 <https://supabase.com/dashboard> 建立獨立專案，資料庫密碼自行保管，不放到此 Repository。
+2. 在 SQL Editor 執行 [`supabase/migrations/202612100001_initial.sql`](supabase/migrations/202612100001_initial.sql)。這是新專案的一次性初始化；不要重複執行或在有同名資料表的既有系統直接執行。
+3. 在 Authentication → Providers 啟用 Email。此個人版沒有公開註冊介面，建議關閉 **Allow new users to sign up**。
+4. 在 Authentication → Users → Add user → Create new user 建立自己的電子郵件／密碼帳號，確認電子郵件狀態。只建立你需要的個人帳號。
+5. Authentication → URL Configuration 的 Site URL 設為 `https://i5421jeffrey.github.io/work-timeline/`。目前使用密碼登入，未實作公開註冊與忘記密碼流程；密碼重設需由專案管理者處理。
+6. 在 Project Settings → API／API Keys 取得 Project URL 與 publishable key（或舊 anon key）。**不要使用 secret key、service_role、資料庫密碼或個人 access token。**
+7. 在 GitHub Repository → Settings → Secrets and variables → Actions → **Variables** 新增：
+   - `VITE_SUPABASE_URL`
+   - `VITE_SUPABASE_PUBLISHABLE_KEY`
+8. Repository → Settings → Pages → Source 選擇 **GitHub Actions**。
+9. 在 Actions 手動執行 **Test and deploy**（或推送 main）。變數會在建置時嵌入網頁，所以變更後必須重新部署。
+10. 開啟網站登入，先建立自己的專案與負責人，再新增工作。示範資料不會寫入雲端。
+
+Supabase publishable／anon key 是前端公開識別資訊，不是資料保密機制；真正的保護來自登入 JWT、RLS 及同擁有者複合外鍵。本專案不需要在 GitHub 存任何管理金鑰。
+
+### 上線後驗收
+
+- 登入後新增工作、專案、負責人；重新整理確認資料仍存在。
+- 在另一個瀏覽器／iPhone 登入同一帳號，重新載入應讀到相同資料。
+- 以另一個測試帳號登入，不得看見第一個帳號的工作、專案、負責人與歷程。
+- 登出後不應顯示私人資料；示範模式只能顯示示範資料。
+- 暫時斷網後儲存，應顯示錯誤並保留編輯內容；恢復網路後可重試。
+- 確認 Supabase Dashboard 未出現 RLS／外鍵／RPC 錯誤。
+
+## 時間軸規則
+
+- 日期依瀏覽器／裝置時區顯示，底部標出當前時區；資料庫儲存 `timestamptz`。
+- 紅線表示**今天 00:00**，不是此刻的時分。紅線置中是相對於「固定欄右側」的可視範圍。
+- 預設提供今天前後一年，並依顯示的工作自動擴展範圍。
+- 每 30 秒、視窗重新取得焦點及前景恢復時檢查日期。手動瀏覽模式不強制拉回。
+- 拖曳以完整日曆日為單位，保留本地時間；精確時分請在詳情編輯。
+- 已完成工作不列為逾期；完成時自動設為 100%，補入實際完成時間。
+- 專案與負責人封存／停用不會刪除工作，仍可篩選歷史資料。
+
+## 架構與後續 AI 整合
+
+```text
+React UI → Store 介面 → Supabase Auth / PostgreSQL
+                     ↘ 記憶體示範 Store（獨立）
+```
+
+- `src/App.tsx`：登入、工作空間、篩選、載入與儲存狀態。
+- `src/Gantt.tsx`：日期定位、虛擬列表、捲動、縮放與拖曳。
+- `src/Dialogs.tsx`：工作編輯、專案／負責人管理與原生 dialog 焦點管理。
+- `src/time.ts`：日期換算、排程驗證及完成／逾期規則。
+- `src/store.ts`：Supabase 與示範資料存取，不在元件內分散資料庫寫入。
+- `supabase/migrations/`：版本化 schema、RLS、複合外鍵、原子 `save_task` RPC 及異動觸發器。
+
+未來 AI 可經過受驗證的 Edge Function／API 呼叫相同的 `save_task` RPC；一般使用者請使用自己的 JWT，由資料庫執行相同的欄位約束與資料隔離。不要讓瀏覽器或 AI 客戶端取得可繞過 RLS 的管理金鑰。對刪除與改期應設計使用者確認流程。
+
+## 第一版限制
+
+- 尚未接入真實 Supabase 專案前，不能宣稱雲端登入／同步已完成實際驗收。
+- 無離線寫入佇列／Realtime 即時推播；其他裝置變更後請按重新載入。並行編輯以最後一次成功儲存為準。
+- 目前提供 JSON 匯出，不提供一鍵匯入／還原。請另設 Supabase 資料庫備份；下載檔案需自行保管。
+- 沒有推播、Email 提醒、工作相依關係、多人協作、AI 或語音功能。
+- 進度異動會記錄欄位前後值，但不是防竄改稽核系統。刪除工作會一併刪除歷程。
+- 未做第三方品牌、字體或服務可用性保證。介面使用系統中文字體與 Inter fallback。
+- 本專案未指定開源授權；公開可見不代表授予任意再散布／使用的授權。
