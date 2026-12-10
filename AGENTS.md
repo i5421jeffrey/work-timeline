@@ -4,7 +4,10 @@
 - React 19, TypeScript, Vite, Supabase; deploy to GitHub Pages via `.github/workflows/pages.yml`.
 - Use Node.js 24 LTS. Verified commands: `npm ci`, `npm test`, `npm run build`, `npm run test:e2e`, `npm run dev`, `npm run preview`.
 - Keep the main view a today-centered Gantt chart with a Vercel-inspired dark theme: true black, neutral grays, white primary actions, crisp grids and restrained semantic status colors. Do not copy Vercel branding or change hosting as part of visual work.
-- Keep chrome compact and filters collapsed by default. Quick-add inserts a real task row immediately; task/project details edit inside the fixed left list via a pencil or DR badge, never a right-side task drawer.
+- Keep chrome compact with no search/filter/sort controls. Switch projects in the sidebar (mobile: project strip). Quick-add inserts a real task row immediately; task/project details edit inside the fixed left list via a pencil or DR badge, never a right-side task drawer.
+- Tasks have at most one subtask level; expand/collapse children into separate Gantt rows. OWNER uses preset icon/color avatars. DUE DATE is read-only; task scheduling uses drag handles (plus accessible keyboard arrows), with no date inputs. Weekdays/weekends are styled identically; show ISO week numbers with their week-year.
+- Task progress is server-derived: a leaf is 100% only when completed, otherwise 0%; a parent averages child completion. Never auto-close a parent. Project moves must atomically move the entire family using the Store/RPC, with stale-state checking for undo.
+- Removed task form fields (actual timestamps, effort, notes, manual progress, update notes, project selector) remain in storage; do not erase legacy data when saving visible fields.
 - Project DR maturity (1–7) and health (◎/○/△/×, 1–4) are separate from task status/progress. Follow `src/project.ts` and the source guideline cited in README; never infer legacy DR values or regress a DR stage because health changes. Stage advances require Gate confirmation.
 - Keep persistence behind the `Store` interface in `src/types.ts` / `src/store.ts`.
 - Never commit `.env`, access tokens, passwords, service-role keys, user exports or browser test artifacts.
