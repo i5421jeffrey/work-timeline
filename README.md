@@ -1,6 +1,6 @@
 # Work Timeline
 
-以今天為中心的個人工作與專案進度管理系統。全新深色介面，視覺參考 Linear 應用程式的克制、緊湊與清晰層次；不使用其品牌素材。
+以今天為中心的個人工作與專案進度管理系統。深色介面參考 Vercel 網站的純黑、黑白高對比、細線網格與 Geist 字體；不使用其品牌素材。僅參考視覺風格，仍以 GitHub Pages 發布、Supabase 儲存資料。
 
 - 網站：<https://i5421jeffrey.github.io/work-timeline/>
 - 原始碼：<https://github.com/i5421jeffrey/work-timeline>
@@ -103,5 +103,5 @@ React UI → Store 介面 → Supabase Auth / PostgreSQL
 - 目前提供 JSON 匯出，不提供一鍵匯入／還原。請另設 Supabase 資料庫備份；下載檔案需自行保管。
 - 沒有推播、Email 提醒、工作相依關係、多人協作、AI 或語音功能。
 - 進度異動會記錄欄位前後值，但不是防竄改稽核系統。刪除工作會一併刪除歷程。
-- 未做第三方品牌、字體或服務可用性保證。介面使用系統中文字體與 Inter fallback。
+- 未做第三方品牌、字體或服務可用性保證。Geist／Geist Mono 由 Google Fonts 載入；無法載入時使用系統字體，中文使用系統中文字體。
 - 本專案未指定開源授權；公開可見不代表授予任意再散布／使用的授權。
