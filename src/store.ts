@@ -1,7 +1,15 @@
 import { createClient } from "@supabase/supabase-js";
 import { addDays, startOfDay } from "date-fns";
-import type { Assignee, Project, Snapshot, Store, Task, TaskUpdate } from "./types";
+import type {
+  Assignee,
+  Project,
+  Snapshot,
+  Store,
+  Task,
+  TaskUpdate,
+} from "./types";
 import { newTask, validateTask } from "./time";
+import { newProject, validateProject } from "./project";
 
 const url = import.meta.env.VITE_SUPABASE_URL;
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
@@ -60,6 +68,8 @@ export const cloudStore: Store = {
     check((await supabase!.from("tasks").delete().eq("id", id)).error);
   },
   async saveProject(project) {
+    const error = validateProject(project);
+    if (error) throw new Error(error);
     check((await supabase!.from("projects").upsert(project)).error);
   },
   async saveAssignee(assignee) {
@@ -71,10 +81,11 @@ export function createDemoStore(): Store {
   const today = startOfDay(new Date());
   const projectNames = ["RCM", "RPA", "RTM", "T5833", "日常設備管理"];
   const projects = projectNames.map((name, i) => ({
-    id: crypto.randomUUID(),
+    ...newProject(),
     name,
     color: ["#ededed", "#52a8ff", "#45dec4", "#ffb224", "#a1a1a1"][i],
-    archived: false,
+    dr_stage: ([2, 3, 4, 4, 6] as const)[i],
+    dr_status: ([1, 2, 3, 4, 1] as const)[i],
   }));
   const assignees = [
     {
@@ -158,6 +169,11 @@ export function createDemoStore(): Store {
       };
     },
     async saveProject(project) {
+      const error = validateProject(
+        project,
+        data.projects.find((p) => p.id === project.id),
+      );
+      if (error) throw new Error(error);
       data.projects = [
         ...data.projects.filter((p) => p.id !== project.id),
         project,

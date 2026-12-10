@@ -13,11 +13,22 @@ export const priorities = {
   low: "低",
 } as const;
 export type Priority = keyof typeof priorities;
+export type DRStage = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export type DRStatus = 1 | 2 | 3 | 4;
 export interface Project {
   id: string;
   name: string;
   color: string;
   archived: boolean;
+  dr_stage: DRStage | null;
+  dr_status: DRStatus | null;
+  owner_assignee_id: string | null;
+  current_result: string;
+  next_action: string;
+  target_date: string | null;
+  candidate_solutions: string;
+  decision_date: string | null;
+  gate_approved_at: string | null;
 }
 export interface Assignee {
   id: string;

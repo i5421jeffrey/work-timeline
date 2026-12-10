@@ -1413,3 +1413,362 @@ h1 {
     animation: none;
   }
 }
+
+/* Compact, chart-first workspace. No task drawers: edit within the fixed list. */
+.compact-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  min-height: 48px;
+  flex: none;
+  border-bottom: 1px solid var(--line);
+}
+.compact-header h1 {
+  font-size: 14px;
+  font-weight: 550;
+  margin: 0;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.compact-header .primary {
+  padding: 6px 9px;
+  font-size: 11px;
+}
+.demo-indicator {
+  font-size: 9px;
+  color: #a1a1a1;
+  border-radius: 20px;
+  padding: 3px 7px;
+  background: transparent;
+}
+.compact-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 16px;
+  min-height: 44px;
+  flex: none;
+}
+.compact-toolbar .search-field {
+  width: 165px;
+}
+.compact-toolbar > select,
+.filter-toggle {
+  font-size: 10px;
+  background: transparent;
+  padding: 5px 7px;
+}
+.filter-toggle.selected {
+  border-color: #888;
+  color: #fff;
+}
+.compact-filters {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 0 16px 8px;
+  flex: none;
+}
+.compact-filters select {
+  font-size: 10px;
+  max-width: 160px;
+  padding: 5px 7px;
+}
+.compact-filters .text-button {
+  font-size: 10px;
+}
+.compact-workspace .timeline-wrap {
+  margin: 0 12px;
+}
+.compact-workspace .workspace-footer {
+  padding: 6px 14px;
+  flex: none;
+}
+.compact-workspace .sidebar {
+  padding-top: 16px;
+}
+.compact-workspace .brand {
+  padding-bottom: 20px;
+}
+.compact-workspace .project-nav {
+  gap: 8px;
+}
+.project-nav > span {
+  font-size: 9px;
+}
+.task-left {
+  height: 100%;
+  align-self: stretch;
+  background: #0a0a0a;
+}
+.task-left > .task-label {
+  height: 60px;
+  border-right: 0;
+}
+.task-left.is-editing {
+  box-shadow: inset 2px 0 #ededed;
+}
+.task-row.is-editing {
+  z-index: 20;
+}
+.task-title {
+  border: 0;
+  background: none;
+  padding: 0;
+  border-radius: 0;
+  text-align: left;
+  width: 100%;
+}
+.task-title:hover {
+  background: transparent;
+  color: #fff;
+}
+.task-label .assignee-cell {
+  width: 58px;
+  min-width: 58px;
+}
+.row-edit {
+  flex: none;
+  padding: 3px;
+  margin-left: -4px;
+}
+.dr-badge {
+  border: 0;
+  padding: 0;
+  background: none;
+  font: 8px var(--mono);
+  display: inline;
+}
+.dr-badge:hover {
+  background: none;
+  text-decoration: underline;
+}
+.task-copy small {
+  white-space: nowrap;
+}
+.quick-title {
+  width: 100%;
+  padding: 3px 5px;
+  font-size: 11px;
+}
+.inline-panel {
+  position: absolute;
+  top: 60px;
+  left: 0;
+  width: 100%;
+  height: 480px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border: 1px solid #444;
+  background: #0a0a0a;
+  box-shadow: 8px 8px 28px #0008;
+  text-align: left;
+}
+.inline-tabs {
+  display: flex;
+  gap: 5px;
+  padding: 8px 10px 0;
+}
+.inline-tabs button {
+  font-size: 10px;
+  padding: 4px 7px;
+  border-color: transparent;
+}
+.inline-tabs button.selected {
+  border-color: #444;
+  background: #171717;
+}
+.inline-task-editor .editor-content,
+.project-editor-fields {
+  padding: 12px;
+  gap: 12px;
+  display: flex;
+  flex-direction: column;
+}
+.inline-panel label {
+  font-size: 10px;
+  gap: 5px;
+}
+.inline-panel input,
+.inline-panel textarea,
+.inline-panel select {
+  width: 100%;
+  font-size: 11px;
+  padding: 6px;
+}
+.inline-panel .form-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.inline-panel .schedule-field {
+  grid-column: 1 / -1;
+}
+.inline-more summary {
+  color: #a1a1a1;
+  font-size: 10px;
+  cursor: pointer;
+}
+.inline-more[open] summary {
+  margin-bottom: 8px;
+}
+.inline-panel .title-input {
+  font-size: 13px;
+  padding: 5px 0;
+}
+.inline-task-editor .dialog-footer,
+.inline-editor-actions {
+  position: sticky;
+  bottom: 0;
+  padding: 8px;
+  gap: 5px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  background: #0a0a0af5;
+  border-top: 1px solid var(--line);
+}
+.inline-task-editor .dialog-footer button,
+.inline-editor-actions button {
+  font-size: 10px;
+  padding: 5px 6px;
+}
+.inline-panel .history h3 {
+  font-size: 10px;
+}
+.dialog {
+  margin: auto;
+  height: auto;
+  max-height: 90dvh;
+  width: min(640px, calc(100% - 24px));
+  border: 1px solid #333;
+  border-radius: 8px;
+}
+.project-editor {
+  margin-top: 10px;
+  border: 1px solid var(--line);
+}
+.inline-panel .project-editor {
+  margin-top: 0;
+  border: 0;
+}
+.project-editor .form-grid {
+  gap: 12px;
+}
+.project-code {
+  display: block;
+  font: 9px var(--mono);
+  margin-top: 5px;
+}
+.dr-code {
+  font: 12px var(--mono);
+}
+.gate-confirm {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  line-height: 1.6;
+}
+.gate-confirm input {
+  width: auto;
+  flex: none;
+}
+.decision-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.project-editor input[type="color"] {
+  width: 44px;
+  height: 30px;
+  padding: 2px;
+}
+@media (max-width: 700px) {
+  .compact-header {
+    padding: 7px 10px;
+    gap: 6px;
+    min-height: 44px;
+  }
+  .compact-header h1 {
+    font-size: 12px;
+  }
+  .compact-header .primary {
+    font-size: 10px;
+    gap: 3px;
+    padding: 6px;
+  }
+  .demo-indicator {
+    font-size: 8px;
+    padding: 2px 4px;
+  }
+  .compact-header .icon-button {
+    padding: 3px;
+  }
+  .compact-toolbar {
+    padding: 6px 10px;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .compact-toolbar .search-field {
+    flex: 1;
+    min-width: 70px;
+    width: 90px;
+  }
+  .compact-toolbar > .spacer {
+    display: none;
+  }
+  .compact-toolbar .timeline-controls {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .compact-filters {
+    padding: 0 10px 6px;
+    gap: 5px;
+  }
+  .compact-filters select {
+    max-width: calc(50% - 4px);
+  }
+  .compact-workspace .timeline-wrap {
+    margin: 0 6px;
+  }
+  .compact-workspace .workspace-footer {
+    padding: 5px 8px;
+    font-size: 7px;
+  }
+  .task-left > .task-label {
+    position: relative;
+    padding-right: 24px;
+  }
+  .task-label .assignee-cell {
+    width: 100%;
+    min-width: 0;
+  }
+  .row-edit {
+    position: absolute;
+    top: 21px;
+    right: 4px;
+  }
+  .task-copy small {
+    font-size: 7px;
+    gap: 3px;
+    margin-left: 0;
+  }
+  .dr-badge {
+    font-size: 7px;
+  }
+  .inline-task-editor .editor-content,
+  .project-editor-fields {
+    padding: 8px;
+  }
+  .inline-panel .inline-tabs {
+    padding: 6px 4px 0;
+    flex-wrap: wrap;
+  }
+  .inline-panel .form-grid {
+    grid-template-columns: 1fr;
+  }
+  .inline-tabs button {
+    font-size: 8px;
+  }
+}

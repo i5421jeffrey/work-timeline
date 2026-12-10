@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent } from "react";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import {
   addDays,
   differenceInCalendarDays,
@@ -8,9 +8,12 @@ import {
   isWeekend,
   startOfDay,
 } from "date-fns";
-import { AlertTriangle, Check, ChevronRight } from "lucide-react";
-import type { Assignee, Project, Task } from "./types";
+import { AlertTriangle, Check, Pencil, X } from "lucide-react";
+import type { Project, Snapshot, Task } from "./types";
 import { statuses } from "./types";
+import { TaskEditor } from "./Dialogs";
+import ProjectEditor from "./ProjectEditor";
+import { drStatuses, projectCode } from "./project";
 import {
   dateToX,
   DAYS,
@@ -22,13 +25,16 @@ import {
 
 interface Props {
   tasks: Task[];
-  projects: Project[];
-  assignees: Assignee[];
+  data: Snapshot;
   now: Date;
   dayWidth: number;
   todayToken: number;
   busy: boolean;
-  onSelect(task: Task): void;
+  quickId: string | null;
+  onQuickDone(): void;
+  onSave(task: Task, update?: string): Promise<void>;
+  onDelete(task: Task): Promise<void>;
+  onSaveProject(project: Project): Promise<void>;
   onReschedule(task: Task): Promise<void>;
   following: boolean;
   setFollowing(value: boolean): void;
@@ -36,20 +42,35 @@ interface Props {
 export default function Gantt(props: Props) {
   const {
     tasks,
-    projects,
-    assignees,
+    data,
     now,
     dayWidth,
     todayToken,
-    onSelect,
+    quickId,
+    onQuickDone,
+    onSave,
+    onDelete,
+    onSaveProject,
     onReschedule,
     following,
     setFollowing,
     busy,
   } = props;
+  const { projects, assignees } = data;
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editTab, setEditTab] = useState<"task" | "project">("task");
+  const onSelect = (task: Task) => {
+    setEditingId(task.id);
+    setEditTab("task");
+  };
   const scroll = useRef<HTMLDivElement>(null);
-  const [dimensions, setDimensions] = useState({ width: 1000, left: 332 });
+  const [dimensions, setDimensions] = useState({
+    width: 1000,
+    height: 600,
+    left: 332,
+  });
   const [scrollX, setScrollX] = useState(0);
+  const [scrollY, setScrollY] = useState(0);
   const [drag, setDrag] = useState<{
     id: string;
     mode: string;
@@ -89,14 +110,31 @@ export default function Gantt(props: Props) {
     count: tasks.length,
     getScrollElement: () => scroll.current,
     estimateSize: () => ROW_HEIGHT,
+    getItemKey: (index) => tasks[index].id,
+    rangeExtractor: (range) => {
+      const indices = defaultRangeExtractor(range);
+      for (const id of [editingId, quickId]) {
+        const index = tasks.findIndex((t) => t.id === id);
+        if (index >= 0) indices.push(index);
+      }
+      return [...new Set(indices)].sort((a, b) => a - b);
+    },
     overscan: 8,
     scrollMargin: 68,
+    scrollPaddingStart: 68,
   });
+  useLayoutEffect(() => {
+    const id = quickId || editingId;
+    if (!id) return;
+    const index = tasks.findIndex((t) => t.id === id);
+    if (index >= 0) virtualizer.scrollToIndex(index, { align: "auto" });
+  }, [quickId, editingId, tasks, virtualizer]);
   useLayoutEffect(() => {
     const node = scroll.current!;
     const observer = new ResizeObserver(() =>
       setDimensions({
         width: node.clientWidth,
+        height: node.clientHeight,
         left: matchMedia("(max-width: 700px)").matches ? 168 : 332,
       }),
     );
@@ -228,6 +266,7 @@ export default function Gantt(props: Props) {
       onScroll={(e) => {
         const left = e.currentTarget.scrollLeft;
         setScrollX(left);
+        setScrollY(e.currentTarget.scrollTop);
         if (
           following &&
           target.current !== null &&
@@ -290,7 +329,12 @@ export default function Gantt(props: Props) {
         </div>
         <div
           className="timeline-body"
-          style={{ height: Math.max(virtualizer.getTotalSize(), 360) }}
+          style={{
+            height: Math.max(
+              virtualizer.getTotalSize(),
+              dimensions.height - 68,
+            ),
+          }}
         >
           {grid}
           <div
@@ -317,40 +361,143 @@ export default function Gantt(props: Props) {
             const endX = dateToX(shown.planned_end, start, dayWidth);
             const status = statuses[task.status];
             const project = projects.find((p) => p.id === task.project_id);
+            const rowY = item.start - scrollY;
+            const spaceBelow = dimensions.height - rowY - ROW_HEIGHT;
+            const spaceAbove = rowY - 68;
+            const above = spaceBelow < 240 && spaceAbove > spaceBelow;
+            const panelHeight = Math.max(
+              120,
+              Math.min(480, (above ? spaceAbove : spaceBelow) - 2),
+            );
             return (
               <div
-                className="task-row"
+                className={`task-row ${editingId === task.id ? "is-editing" : ""}`}
                 key={task.id}
                 style={{
-                  height: ROW_HEIGHT,
+                  height: item.size,
                   transform: `translateY(${item.start - 68}px)`,
                 }}
               >
-                <button
-                  className="fixed-label task-label"
-                  onClick={() => onSelect(task)}
-                  title={task.title}
+                <div
+                  className={`fixed-label task-left ${editingId === task.id ? "is-editing" : ""}`}
                 >
-                  <span className="task-copy">
-                    <span className="task-title">
-                      <i
-                        className="status-dot"
-                        style={{ background: status.color }}
-                      />
-                      {task.title}
+                  <div className="task-label">
+                    <span className="task-copy">
+                      {quickId === task.id ? (
+                        <QuickTitle
+                          task={task}
+                          busy={busy}
+                          onSave={onSave}
+                          onDone={onQuickDone}
+                        />
+                      ) : (
+                        <button
+                          className="task-title"
+                          onClick={() => onSelect(task)}
+                          title={task.title}
+                        >
+                          <i
+                            className="status-dot"
+                            style={{ background: status.color }}
+                          />
+                          {task.title}
+                        </button>
+                      )}
+                      <small>
+                        <i style={{ background: project?.color || "#777" }} />
+                        {project?.name || "未分類"}
+                        {project?.dr_status && (
+                          <button
+                            className="dr-badge"
+                            style={{
+                              color: drStatuses[project.dr_status].color,
+                            }}
+                            title={`${projectCode(project)} ${drStatuses[project.dr_status].label}`}
+                            onClick={() => {
+                              setEditingId(task.id);
+                              setEditTab("project");
+                            }}
+                          >
+                            {drStatuses[project.dr_status].symbol}{" "}
+                            {projectCode(project)}
+                          </button>
+                        )}
+                        {isOverdue(task, now) && <em>逾期</em>}
+                      </small>
                     </span>
-                    <small>
-                      <i style={{ background: project?.color || "#777" }} />
-                      {project?.name || "未分類"}
-                      {isOverdue(task, now) && <em>逾期</em>}
-                    </small>
-                  </span>
-                  <span className="assignee-cell">
-                    {assignees.find((a) => a.id === task.assignee_id)?.name ||
-                      "未指派"}
-                    <ChevronRight size={12} />
-                  </span>
-                </button>
+                    <span className="assignee-cell">
+                      {assignees.find((a) => a.id === task.assignee_id)?.name ||
+                        "未指派"}
+                    </span>
+                    <button
+                      className="icon-button row-edit"
+                      aria-label={`${editingId === task.id ? "收起" : "編輯"}工作 ${task.title}`}
+                      disabled={busy || quickId === task.id}
+                      onClick={() => {
+                        if (editingId === task.id) setEditingId(null);
+                        else onSelect(task);
+                      }}
+                    >
+                      {editingId === task.id ? (
+                        <X size={13} />
+                      ) : (
+                        <Pencil size={13} />
+                      )}
+                    </button>
+                  </div>
+                  {editingId === task.id && (
+                    <div
+                      className="inline-panel"
+                      style={{
+                        height: panelHeight,
+                        ...(above ? { top: "auto", bottom: ROW_HEIGHT } : {}),
+                      }}
+                    >
+                      <div className="inline-tabs">
+                        <button
+                          className={editTab === "task" ? "selected" : ""}
+                          onClick={() => setEditTab("task")}
+                        >
+                          工作
+                        </button>
+                        {project && (
+                          <button
+                            className={editTab === "project" ? "selected" : ""}
+                            onClick={() => setEditTab("project")}
+                          >
+                            專案 · {project.name}
+                          </button>
+                        )}
+                      </div>
+                      {editTab === "project" && project ? (
+                        <ProjectEditor
+                          key={project.id}
+                          project={project}
+                          assignees={assignees}
+                          busy={busy}
+                          onClose={() => setEditingId(null)}
+                          onSave={onSaveProject}
+                        />
+                      ) : (
+                        <TaskEditor
+                          key={task.id}
+                          task={task}
+                          data={data}
+                          busy={busy}
+                          onClose={() => setEditingId(null)}
+                          onSave={async (value, update) => {
+                            await onSave(value, update);
+                            setEditingId(null);
+                          }}
+                          onDelete={async (value) => {
+                            await onDelete(value);
+                            setEditingId(null);
+                          }}
+                        />
+                      )}
+                    </div>
+                  )}
+                </div>
                 <button
                   className={`task-bar ${isOverdue(task, now) ? "overdue" : ""} ${drag?.id === task.id ? "dragging" : ""}`}
                   aria-label={`${task.title}，${status.label}，${task.progress}%`}
@@ -406,5 +553,59 @@ export default function Gantt(props: Props) {
         </div>
       </div>
     </div>
+  );
+}
+
+function QuickTitle({
+  task,
+  busy,
+  onSave,
+  onDone,
+}: {
+  task: Task;
+  busy: boolean;
+  onSave(task: Task): Promise<void>;
+  onDone(): void;
+}) {
+  const [value, setValue] = useState(task.title);
+  const ref = useRef<HTMLInputElement>(null);
+  const saving = useRef(false);
+  useLayoutEffect(() => {
+    ref.current?.focus({ preventScroll: true });
+    ref.current?.select();
+  }, []);
+  async function save() {
+    if (saving.current || busy) return;
+    saving.current = true;
+    try {
+      if (value.trim() && value.trim() !== task.title)
+        await onSave({ ...task, title: value.trim() });
+      onDone();
+    } catch {
+      /* parent retains an error banner and this input */
+    } finally {
+      saving.current = false;
+    }
+  }
+  return (
+    <input
+      ref={ref}
+      className="quick-title"
+      aria-label="工作名稱"
+      value={value}
+      disabled={busy}
+      onChange={(e) => setValue(e.target.value)}
+      onBlur={() => void save()}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          void save();
+        }
+        if (e.key === "Escape") {
+          saving.current = true;
+          onDone();
+        }
+      }}
+    />
   );
 }

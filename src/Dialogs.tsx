@@ -4,6 +4,8 @@ import { Check, Trash2, X } from "lucide-react";
 import { dateLabel, inputDate, validateTask, completeTask } from "./time";
 import { priorities, statuses } from "./types";
 import type { Assignee, Project, Snapshot, Task } from "./types";
+import { newProject, projectCode, drStatuses } from "./project";
+import ProjectEditor from "./ProjectEditor";
 
 export function Dialog({
   title,
@@ -62,6 +64,13 @@ export function TaskEditor({
     [update, setUpdate] = useState(""),
     [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  useEffect(() => {
+    setDraft((d) => ({
+      ...d,
+      planned_start: task.planned_start,
+      planned_end: task.planned_end,
+    }));
+  }, [task.planned_start, task.planned_end]);
   const exists = data.tasks.some((t) => t.id === task.id);
   const set = <K extends keyof Task>(key: K, value: Task[K]) =>
     setDraft((d) => ({ ...d, [key]: value }));
@@ -84,7 +93,7 @@ export function TaskEditor({
     key: "planned_start" | "planned_end" | "actual_start" | "actual_end",
     required = false,
   ) => (
-    <label>
+    <label className="schedule-field">
       {label}
       <input
         type="datetime-local"
@@ -101,11 +110,14 @@ export function TaskEditor({
     </label>
   );
   return (
-    <Dialog
-      title={exists ? "工作詳情" : "新增工作"}
-      wide
-      onClose={() => {
-        if (!busy) onClose();
+    <section
+      className="inline-task-editor"
+      aria-label={`編輯工作 ${task.title}`}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !busy) {
+          e.stopPropagation();
+          onClose();
+        }
       }}
     >
       <form
@@ -127,15 +139,18 @@ export function TaskEditor({
                 onChange={(e) => set("title", e.target.value)}
               />
             </label>
-            <label>
-              工作內容
-              <textarea
-                rows={3}
-                value={draft.description}
-                onChange={(e) => set("description", e.target.value)}
-                placeholder="補充工作目標與執行內容"
-              />
-            </label>
+            <details className="inline-more">
+              <summary>工作內容</summary>
+              <label>
+                工作內容
+                <textarea
+                  rows={3}
+                  value={draft.description}
+                  onChange={(e) => set("description", e.target.value)}
+                  placeholder="補充工作目標與執行內容"
+                />
+              </label>
+            </details>
             <div className="form-grid">
               <label>
                 所屬專案
@@ -314,6 +329,9 @@ export function TaskEditor({
               </button>
             )}
             <div className="spacer" />
+            <button type="button" onClick={onClose}>
+              取消
+            </button>
             {draft.status !== "completed" && (
               <button
                 type="button"
@@ -329,7 +347,7 @@ export function TaskEditor({
           </footer>
         </fieldset>
       </form>
-    </Dialog>
+    </section>
   );
 }
 
@@ -346,8 +364,8 @@ export function Manager({
   onClose(): void;
   onSave(item: Project | Assignee): Promise<void>;
 }) {
-  const [name, setName] = useState(""),
-    [color, setColor] = useState("#ededed");
+  const [name, setName] = useState("");
+  const [projectDraft, setProjectDraft] = useState<Project | null>(null);
   const [personKind, setPersonKind] = useState<Assignee["kind"]>("colleague");
   const [error, setError] = useState(""),
     [editing, setEditing] = useState<string | null>(null);
@@ -366,77 +384,87 @@ export function Manager({
             ? "封存專案保留所有既有工作。"
             : "負責人不需要登入帳號。停用後仍保留既有關聯。"}
         </p>
-        <form
-          className="manager-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const old = items.find((i) => i.id === editing);
-            const base = {
-              id: editing || crypto.randomUUID(),
-              name: name.trim(),
-              archived: old?.archived || false,
-            };
-            if (!base.name) return;
-            void onSave(
-              projects ? { ...base, color } : { ...base, kind: personKind },
-            )
-              .then(() => {
-                setName("");
-                setEditing(null);
-                setError("");
-              })
-              .catch((e) => setError(e.message));
-          }}
-        >
-          <label>
-            名稱
-            <input
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={projects ? "專案名稱" : "負責人名稱"}
-            />
-          </label>
-          {projects ? (
+        {projects ? (
+          <>
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={() => setProjectDraft(newProject())}
+            >
+              新增專案
+            </button>
+            {projectDraft && (
+              <ProjectEditor
+                key={projectDraft.id}
+                project={projectDraft}
+                assignees={data.assignees}
+                busy={busy}
+                onSave={onSave}
+                onClose={() => setProjectDraft(null)}
+              />
+            )}
+          </>
+        ) : (
+          <form
+            className="manager-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const old = items.find((i) => i.id === editing);
+              const base = {
+                id: editing || crypto.randomUUID(),
+                name: name.trim(),
+                archived: old?.archived || false,
+              };
+              if (!base.name) return;
+              void onSave({ ...base, kind: personKind })
+                .then(() => {
+                  setName("");
+                  setEditing(null);
+                  setError("");
+                })
+                .catch((e) => setError(e.message));
+            }}
+          >
             <label>
-              識別色
+              名稱
               <input
-                aria-label="識別色"
-                type="color"
-                value={color}
-                onChange={(e) => setColor(e.target.value)}
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder={projects ? "專案名稱" : "負責人名稱"}
               />
             </label>
-          ) : (
-            <label>
-              類型
-              <select
-                value={personKind}
-                onChange={(e) =>
-                  setPersonKind(e.target.value as Assignee["kind"])
-                }
-              >
-                <option value="self">自己</option>
-                <option value="colleague">同事</option>
-                <option value="vendor">廠商</option>
-              </select>
-            </label>
-          )}
-          <button disabled={busy} className="primary" type="submit">
-            {editing ? "更新" : "新增"}
-          </button>
-          {editing && (
-            <button
-              type="button"
-              onClick={() => {
-                setEditing(null);
-                setName("");
-              }}
-            >
-              取消編輯
+            {
+              <label>
+                類型
+                <select
+                  value={personKind}
+                  onChange={(e) =>
+                    setPersonKind(e.target.value as Assignee["kind"])
+                  }
+                >
+                  <option value="self">自己</option>
+                  <option value="colleague">同事</option>
+                  <option value="vendor">廠商</option>
+                </select>
+              </label>
+            }
+            <button disabled={busy} className="primary" type="submit">
+              {editing ? "更新" : "新增"}
             </button>
-          )}
-        </form>
+            {editing && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditing(null);
+                  setName("");
+                }}
+              >
+                取消編輯
+              </button>
+            )}
+          </form>
+        )}
         {error && (
           <p role="alert" className="error">
             {error}
@@ -453,15 +481,30 @@ export function Manager({
                   />
                 )}
                 {item.name}
+                {"dr_stage" in item && (
+                  <small
+                    className="project-code"
+                    style={{
+                      color: item.dr_status
+                        ? drStatuses[item.dr_status].color
+                        : undefined,
+                    }}
+                  >
+                    {item.dr_status ? drStatuses[item.dr_status].symbol : ""}{" "}
+                    {projectCode(item)}
+                  </small>
+                )}
                 {item.archived ? (projects ? "（已封存）" : "（已停用）") : ""}
               </span>
               <button
                 disabled={busy}
                 onClick={() => {
-                  setEditing(item.id);
-                  setName(item.name);
-                  if ("color" in item) setColor(item.color);
-                  else setPersonKind(item.kind);
+                  if ("color" in item) setProjectDraft(item);
+                  else {
+                    setEditing(item.id);
+                    setName(item.name);
+                    setPersonKind(item.kind);
+                  }
                 }}
               >
                 編輯

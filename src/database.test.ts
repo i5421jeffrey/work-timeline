@@ -47,6 +47,19 @@ beforeAll(async () => {
       "utf8",
     ),
   );
+  await db.query(
+    "insert into public.projects(name,owner_id) values ('Legacy project',$1)",
+    [A],
+  );
+  await db.exec(
+    readFileSync(
+      new URL(
+        "../supabase/migrations/202612100002_project_dr.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
 }, 30_000);
 afterAll(async () => {
   await db?.close();
@@ -76,6 +89,55 @@ describe.sequential(
         "建立工作",
         "第一筆追蹤紀錄",
       ]);
+    });
+    it("keeps legacy projects unclassified and validates DR status pairs", async () => {
+      const legacy = await db.query<{
+        dr_stage: number | null;
+        dr_status: number | null;
+      }>(
+        "select dr_stage,dr_status from public.projects where name='Legacy project'",
+      );
+      expect(legacy.rows[0]).toEqual({ dr_stage: null, dr_status: null });
+      await expect(
+        db.query("update public.projects set dr_stage=4 where id=$1", [
+          projectId,
+        ]),
+      ).rejects.toThrow();
+      await expect(
+        db.query(
+          "update public.projects set dr_stage=8,dr_status=2 where id=$1",
+          [projectId],
+        ),
+      ).rejects.toThrow();
+      await db.query(
+        "update public.projects set dr_stage=4,dr_status=2,owner_assignee_id=$2 where id=$1",
+        [projectId, personId],
+      );
+      await db.query("update public.projects set dr_status=4 where id=$1", [
+        projectId,
+      ]);
+      expect(
+        (
+          await db.query<{ dr_stage: number }>(
+            "select dr_stage from public.projects where id=$1",
+            [projectId],
+          )
+        ).rows[0].dr_stage,
+      ).toBe(4);
+      await expect(
+        db.query("update public.projects set dr_stage=3 where id=$1", [
+          projectId,
+        ]),
+      ).rejects.toThrow(/backwards/);
+      await expect(
+        db.query("update public.projects set dr_stage=5 where id=$1", [
+          projectId,
+        ]),
+      ).rejects.toThrow(/Gate/);
+      await db.query(
+        "update public.projects set dr_stage=5,gate_approved_at=now() where id=$1",
+        [projectId],
+      );
     });
     it("updates entities, records changes and normalizes completion", async () => {
       await db.query(
@@ -111,6 +173,12 @@ describe.sequential(
       ).rejects.toThrow();
     });
     it("rejects cross-owner project and person references, including via RPC", async () => {
+      await expect(
+        db.query(
+          "insert into public.projects(name,owner_assignee_id) values ('cross-owner',$1)",
+          [personId],
+        ),
+      ).rejects.toThrow(/foreign key/i);
       await expect(save({ ...task, id: crypto.randomUUID() })).rejects.toThrow(
         /foreign key/i,
       );
