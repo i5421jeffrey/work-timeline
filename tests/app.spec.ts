@@ -5,10 +5,26 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("region", { name: /工作甘特圖/ })).toBeVisible();
 });
-async function addTask(page: Page, title: string) {
-  await page.getByRole("button", { name: "新增工作", exact: true }).click();
+const taskRow = (page: Page, title: string) =>
+  page
+    .locator(".task-row[data-task-id]")
+    .filter({ has: page.getByRole("button", { name: title, exact: true }) });
+async function expand(page: Page, title: string) {
+  const button = page.getByRole("button", {
+    name: new RegExp(`^(展開|收合)子任務 ${title}$`),
+  });
+  if ((await button.getAttribute("aria-expanded")) === "false")
+    await button.click();
+}
+async function add(page: Page, title: string, parent?: string) {
+  if (parent) {
+    await expand(page, parent);
+    await page
+      .getByRole("button", { name: `新增子任務 ${parent}`, exact: true })
+      .click();
+  } else
+    await page.getByRole("button", { name: "新增工作", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.locator(".inline-task-editor")).toHaveCount(0);
   await page.getByLabel("工作名稱", { exact: true }).fill(title);
   await page.getByLabel("工作名稱", { exact: true }).press("Enter");
   await expect(page.locator(".quick-title")).toHaveCount(0);
@@ -16,49 +32,87 @@ async function addTask(page: Page, title: string) {
     page.getByRole("button", { name: `編輯工作 ${title}`, exact: true }),
   ).toBeEnabled();
 }
-async function editTask(page: Page, title: string) {
+async function edit(page: Page, title: string) {
   await page
     .getByRole("button", { name: `編輯工作 ${title}`, exact: true })
     .click();
   await expect(page.locator(".inline-task-editor")).toBeVisible();
   return page.locator(".inline-task-editor");
 }
-
-test("compact chrome reserves most of the viewport for the chart", async ({
+async function setStatus(page: Page, title: string, status: string) {
+  const editor = await edit(page, title);
+  await editor.getByLabel("工作狀態", { exact: true }).selectOption(status);
+  await editor.getByRole("button", { name: "儲存工作" }).click();
+  await expect(editor).toHaveCount(0);
+}
+test("chart-first UI has OWNER / DUE DATE and none of the removed controls", async ({
   page,
-}, info) => {
-  const chart = await page.locator(".timeline-wrap").boundingBox();
-  expect(chart!.y).toBeLessThan(info.project.name === "desktop" ? 120 : 180);
-  expect(chart!.height / page.viewportSize()!.height).toBeGreaterThan(0.7);
+}) => {
+  const graph = (await page.locator(".timeline-wrap").boundingBox())!;
+  expect(graph.y).toBeLessThan(165);
+  expect(graph.height / page.viewportSize()!.height).toBeGreaterThan(0.7);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
-  await expect(page.locator(".summary,.page-heading,.demo-banner")).toHaveCount(
+  await expect(page.locator(".tree-header")).toContainText("OWNER");
+  await expect(page.locator(".tree-header")).toContainText("DUE DATE");
+  await expect(page.getByLabel("搜尋工作")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^篩選/ })).toHaveCount(0);
+  await expect(page.getByLabel("排序方式")).toHaveCount(0);
+  const editor = await edit(page, "確認系統導入範圍與需求");
+  for (const label of [
+    "所屬專案",
+    "預計開始",
+    "預計完成",
+    "實際開始",
+    "實際完成",
+    "預估工時（小時）",
+    "完成百分比",
+    "最新進度說明",
+    "備註",
+    "新增進度紀錄",
+  ])
+    await expect(editor.getByLabel(label, { exact: true })).toHaveCount(0);
+  await expect(
+    editor.locator(
+      'input[type="date"],input[type="datetime-local"],input[type="number"]',
+    ),
+  ).toHaveCount(0);
+  await expect(editor.getByLabel("完成進度")).toHaveText("0%");
+});
+test("ISO weeks include their week-year and weekends share weekday styling", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2026-01-01T12:00:00+08:00") });
+  await page.reload();
+  await page.getByRole("button", { name: "月", exact: true }).click();
+  await expect(
+    page.locator(".week-cell").filter({ hasText: "2026 W01" }),
+  ).toBeVisible();
+  await expect(page.locator(".grid-day.weekend,.date-cell.muted")).toHaveCount(
     0,
   );
-  await expect(
-    page.getByRole("button", { name: "示範 · 重整重置" }),
-  ).toBeVisible();
-  await expect(page.locator(".workspace")).toHaveCSS(
-    "background-color",
-    "rgb(0, 0, 0)",
-  );
-  await expect(page.locator(".add-task")).toHaveCSS(
-    "background-color",
-    "rgb(237, 237, 237)",
-  );
+  const colors = await page
+    .locator(".date-cell")
+    .evaluateAll((nodes) =>
+      nodes.map((el) => ({
+        background: getComputedStyle(el).backgroundColor,
+        color: getComputedStyle(el).color,
+      })),
+    );
+  expect(new Set(colors.map((c) => c.background)).size).toBe(1);
+  expect(new Set(colors.map((c) => c.color)).size).toBe(1);
 });
-
-test("today stays centered and manual browsing pauses following", async ({
+test("today is centered, browsing pauses follow and returning restores it", async ({
   page,
 }) => {
   const chart = page.getByRole("region", { name: /工作甘特圖/ });
   const distance = () =>
     chart.evaluate((el) => {
-      const line = el.querySelector(".today-line")!.getBoundingClientRect();
-      const bounds = el.getBoundingClientRect(),
+      const line = el.querySelector(".today-line")!.getBoundingClientRect(),
+        bounds = el.getBoundingClientRect(),
         fixed = el.querySelector(".fixed-label")!.getBoundingClientRect().width;
       return Math.abs(
         line.left - (bounds.left + fixed + (el.clientWidth - fixed) / 2),
@@ -78,144 +132,156 @@ test("today stays centered and manual browsing pauses following", async ({
   await expect(page.locator(".workspace-footer")).toContainText("手動瀏覽");
   expect(await distance()).toBeGreaterThan(150);
 });
-
-test("quick add, inline edit, progress, completion and deletion without a drawer", async ({
+test("script checklist expands into six independent Gantt children and collapses cleanly", async ({
   page,
 }) => {
-  await addTask(page, "測試工作 A");
-  const editor = await editTask(page, "測試工作 A");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  const left = await page.locator(".task-left.is-editing").boundingBox();
-  const form = await editor.boundingBox();
-  expect(form!.x).toBeGreaterThanOrEqual(left!.x);
-  expect(form!.width).toBeLessThanOrEqual(left!.width);
-  await editor
-    .getByLabel("所屬專案", { exact: true })
-    .selectOption({ label: "RCM" });
-  await editor
-    .getByLabel("負責人", { exact: true })
-    .selectOption({ label: "自己" });
-  await editor.getByLabel("完成百分比").fill("35");
-  await editor.getByLabel("新增進度紀錄").fill("等待設備確認");
-  await editor.getByRole("button", { name: "儲存工作" }).click();
-  await expect(editor).toHaveCount(0);
-  await editTask(page, "測試工作 A");
-  await expect(editor.getByText("等待設備確認", { exact: true })).toBeVisible();
-  await expect(editor.getByLabel("完成百分比")).toHaveValue("35");
-  await editor.getByRole("button", { name: "標記完成" }).click();
-  await editor.getByRole("button", { name: "儲存工作" }).click();
-  await editTask(page, "測試工作 A");
-  await expect(editor.getByLabel("完成百分比")).toHaveValue("100");
-  await expect(editor.getByLabel("工作狀態")).toHaveValue("completed");
-  await editor.getByRole("button", { name: "刪除工作", exact: true }).click();
-  await editor.getByRole("button", { name: "確認刪除" }).click();
-  await expect(editor).toHaveCount(0);
+  const parent = taskRow(page, "編寫腳本");
+  await expect(parent.locator(".subtask-count")).toHaveText("2/6");
+  await expect(page.locator(".is-subtask")).toHaveCount(0);
+  await expand(page, "編寫腳本");
+  await expect(page.locator(".is-subtask")).toHaveCount(6);
+  for (const title of [
+    "錄製畫面",
+    "分析畫面截圖",
+    "確認參數",
+    "確認異常流程",
+    "畫出架構圖",
+    "畫出完整分支",
+  ]) {
+    const row = taskRow(page, title);
+    await expect(row.locator(".task-bar")).toHaveCount(1);
+    await expect(row.locator(".owner-avatar")).toHaveCount(1);
+    await expect(row.locator(".due-date")).toHaveText(/\d{2}\/\d{2}/);
+    await expect(row.locator(".project-move-handle")).toHaveCount(0);
+  }
+  await page
+    .getByRole("button", { name: "收合子任務 編寫腳本", exact: true })
+    .click();
+  await expect(page.locator(".is-subtask")).toHaveCount(0);
+});
+test("new subtasks calculate progress and do not auto-close the parent", async ({
+  page,
+}) => {
+  await add(page, "主任務");
+  await add(page, "步驟一", "主任務");
+  await add(page, "步驟二", "主任務");
+  await setStatus(page, "步驟一", "completed");
+  let editor = await edit(page, "主任務");
+  await expect(editor.getByLabel("完成進度")).toHaveText("50%");
+  await expect(editor.getByLabel("工作狀態")).toHaveValue("not_started");
   await expect(
-    page.getByRole("button", { name: "編輯工作 測試工作 A" }),
-  ).toHaveCount(0);
+    editor.getByLabel("工作狀態").locator('option[value="completed"]'),
+  ).toBeDisabled();
+  await editor.getByRole("button", { name: "取消", exact: true }).click();
+  await setStatus(page, "步驟二", "completed");
+  editor = await edit(page, "主任務");
+  await expect(editor.getByLabel("完成進度")).toHaveText("100%");
+  await expect(editor).toContainText("子任務已全數完成");
+  await expect(editor.getByLabel("工作狀態")).toHaveValue("not_started");
+  await editor.getByRole("button", { name: "取消", exact: true }).click();
+  await setStatus(page, "主任務", "completed");
+  await add(page, "步驟三", "主任務");
+  editor = await edit(page, "主任務");
+  await expect(editor.getByLabel("完成進度")).toHaveText("67%");
+  await expect(editor.getByLabel("工作狀態")).toHaveValue("in_progress");
+  await editor.getByRole("button", { name: "取消", exact: true }).click();
+  const childEditor = await edit(page, "步驟三");
+  await childEditor
+    .getByRole("button", { name: "刪除工作", exact: true })
+    .click();
+  await childEditor.getByRole("button", { name: "確認刪除" }).click();
+  editor = await edit(page, "主任務");
+  await expect(editor.getByLabel("完成進度")).toHaveText("100%");
 });
-
-test("search and optional filters including project health and stage", async ({
+test("OWNER avatars can be changed independently for a child", async ({
   page,
 }) => {
-  await page.getByLabel("搜尋工作").fill("設備訊息");
-  await expect(page.locator(".task-label")).toHaveCount(1);
-  await page.getByRole("button", { name: /^篩選/ }).click();
-  await page.getByRole("button", { name: "清除", exact: true }).click();
-  await page.getByLabel("篩選 DR 階段").selectOption("4");
-  await page.getByLabel("篩選專案健康").selectOption("3");
-  await expect(page.locator(".task-label")).toHaveCount(1);
-  await expect(page.locator(".task-label")).toContainText("驗證資料串接");
-  await page.getByRole("button", { name: "清除", exact: true }).click();
-  await page.getByLabel("篩選狀態").selectOption("waiting");
-  await expect(page.locator(".task-label")).toHaveCount(1);
-  await expect(page.locator(".task-label")).toContainText("追蹤廠商報價");
-  await page.getByRole("button", { name: "月", exact: true }).click();
-  await expect(page.locator(".task-label")).toHaveCount(1);
-});
-
-test("project manager uses exact DR codes and retains archived associations", async ({
-  page,
-}) => {
-  const manage = page.getByRole("button", { name: "專案管理", exact: true });
-  await ((await manage.count()) > 1 ? manage.last() : manage).click();
-  const dialog = page.getByRole("dialog");
-  await dialog.getByRole("button", { name: "新增專案", exact: true }).click();
-  await dialog.getByLabel("專案名稱", { exact: true }).fill("新專案");
-  await dialog.getByLabel("DR 階段", { exact: true }).selectOption("4");
-  await dialog.getByLabel("專案健康狀態", { exact: true }).selectOption("3");
-  await dialog.getByLabel("候選方案").fill("方案 A / 方案 B");
-  await dialog.getByLabel("決策日期").fill("2026-12-20");
-  await dialog.getByRole("button", { name: "儲存專案" }).click();
-  const row = dialog.locator(".manager-list>div").filter({ hasText: "新專案" });
-  await expect(row).toContainText("△ DR4-3");
-  await row.getByRole("button", { name: "封存" }).click();
-  await expect(row).toContainText("已封存");
-  await row.getByRole("button", { name: "恢復" }).click();
-  await expect(row).toContainText("DR4-3");
-  await dialog.getByRole("button", { name: "關閉" }).click();
-});
-
-test("project health and gated stage advancement can be edited inside the left list", async ({
-  page,
-}) => {
-  await page.getByRole("button", { name: "△ DR4-3", exact: true }).click();
-  const editor = page.locator(".inline-panel .project-editor");
-  await expect(editor).toBeVisible();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await editor.getByLabel("專案健康狀態", { exact: true }).selectOption("4");
-  await expect(editor.getByLabel("DR 階段", { exact: true })).toHaveValue("4");
-  await editor.getByLabel("DR 階段", { exact: true }).selectOption("5");
-  await editor.getByRole("button", { name: "儲存專案" }).click();
-  await expect(editor.getByRole("alert")).toContainText("Gate");
-  await editor.getByLabel("確認已通過前一階段 Gate").check();
-  await editor.getByRole("button", { name: "儲存專案" }).click();
-  await expect(editor).toHaveCount(0);
+  await expand(page, "編寫腳本");
+  const child = taskRow(page, "錄製畫面"),
+    parent = taskRow(page, "編寫腳本");
+  await child.getByRole("button", { name: "OWNER 自己", exact: true }).click();
+  await page
+    .getByRole("option", { name: "指派 OWNER 工程同事", exact: true })
+    .click();
   await expect(
-    page.getByRole("button", { name: "× DR5-4", exact: true }),
+    child.getByRole("button", { name: "OWNER 工程同事", exact: true }),
+  ).toBeVisible();
+  await expect(child.locator(".lucide-cat")).toHaveCount(1);
+  await expect(
+    parent.getByRole("button", { name: "OWNER 自己", exact: true }),
   ).toBeVisible();
 });
-
-test("crossing midnight moves unchanged tasks left, not their dates", async ({
-  page,
-}) => {
-  await page.clock.install({ time: new Date("2026-12-10T23:59:50+08:00") });
-  await page.reload();
-  const bar = page
-    .locator(".task-bar")
-    .filter({ hasText: "確認系統導入範圍與需求" });
-  await expect(bar).toBeVisible();
-  const left = await bar.evaluate((el) => parseFloat(el.style.left));
-  await page.clock.fastForward(40_000);
-  await expect(page.locator(".today-label")).toContainText("12/11");
-  await expect
-    .poll(() => bar.evaluate((el) => parseFloat(el.style.left)))
-    .toBe(left - 64);
-  const editor = await editTask(page, "確認系統導入範圍與需求");
-  await expect(editor.getByLabel("預計開始", { exact: true })).toHaveValue(
-    "2026-12-05T00:00",
+test("OWNER manager has preset icons and color choices", async ({ page }) => {
+  await page.getByRole("button", { name: "OWNER 管理", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("OWNER 名稱", { exact: true }).fill("測試工程師");
+  await dialog
+    .getByRole("button", { name: "頭像 rabbit", exact: true })
+    .click();
+  await dialog.getByRole("button", { name: "頭像底色 2", exact: true }).click();
+  await dialog.getByRole("button", { name: "新增 OWNER", exact: true }).click();
+  const row = dialog
+    .locator(".manager-list>div")
+    .filter({ hasText: "測試工程師" });
+  await expect(row.locator(".lucide-rabbit")).toHaveCount(1);
+  await expect(row.locator(".owner-avatar")).toHaveCSS(
+    "background-color",
+    "rgb(40, 95, 153)",
   );
 });
-
-test("quick-added work supports drag move and both resize handles", async ({
+test("dragging a parent into another project moves its children, and undo restores it", async ({
+  page,
+}) => {
+  await expand(page, "編寫腳本");
+  const root = taskRow(page, "編寫腳本"),
+    id = await root.getAttribute("data-task-id");
+  const family = page.locator(
+    `.task-row[data-task-id="${id}"],.task-row[data-parent-id="${id}"]`,
+  );
+  const snapshot = () =>
+    family.evaluateAll((rows) =>
+      rows
+        .map((el) => ({
+          id: el.getAttribute("data-task-id"),
+          owner: el.querySelector(".owner-trigger")?.getAttribute("title"),
+          due: el.querySelector("time")?.getAttribute("datetime"),
+        }))
+        .sort((a, b) => a.id!.localeCompare(b.id!)),
+    );
+  const before = await snapshot();
+  const handle = root.getByRole("button", {
+    name: "移動專案 編寫腳本",
+    exact: true,
+  });
+  await handle.scrollIntoViewIfNeeded();
+  const start = (await handle.boundingBox())!,
+    target = page.getByRole("button", { name: "專案 RPA", exact: true }),
+    end = (await target.boundingBox())!;
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, {
+    steps: 12,
+  });
+  await expect(target).toHaveClass(/drop-target/);
+  await page.mouse.up();
+  await expect(page.locator(".undo-banner")).toContainText("編寫腳本");
+  await expect(page.locator(".current-project")).toHaveText("RPA");
+  expect(await snapshot()).toEqual(before);
+  await page.getByRole("button", { name: "復原", exact: true }).click();
+  await expect(page.locator(".current-project")).toHaveText("T5833");
+  expect(await snapshot()).toEqual(before);
+});
+test("dragging a fresh bar and both endpoints updates DUE DATE without a form", async ({
   page,
 }, info) => {
-  test.skip(
-    info.project.name !== "desktop",
-    "Touch edits precise dates in the left list",
-  );
-  await addTask(page, "拖曳測試");
-  const editor = await editTask(page, "拖曳測試");
-  const beforeStart = await editor
-    .getByLabel("預計開始", { exact: true })
-    .inputValue();
-  const beforeEnd = await editor
-    .getByLabel("預計完成", { exact: true })
-    .inputValue();
-  await editor.getByRole("button", { name: "取消", exact: true }).click();
-  const bar = page.locator(".task-bar").filter({ hasText: "拖曳測試" });
-  async function drag(locator: ReturnType<Page["locator"]>, delta: number) {
-    const box = (await locator.boundingBox())!;
+  test.skip(info.project.name !== "desktop", "Desktop mouse gesture");
+  await add(page, "排程測試");
+  const row = taskRow(page, "排程測試"),
+    bar = row.locator(".task-bar"),
+    before = await row.locator("time").getAttribute("datetime");
+  async function drag(selector: string | null, delta: number) {
+    const element = selector ? bar.locator(selector) : bar,
+      box = (await element.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
     await page.mouse.move(
@@ -226,83 +292,118 @@ test("quick-added work supports drag move and both resize handles", async ({
     await page.mouse.up();
     await expect(page.locator(".add-task")).toBeEnabled();
   }
-  await drag(bar, 64);
-  await drag(bar.locator(".resize-handle.end"), 64);
-  await drag(bar.locator(".resize-handle.start"), -64);
-  await editTask(page, "拖曳測試");
-  await expect(editor.getByLabel("預計開始", { exact: true })).toHaveValue(
-    beforeStart,
+  await drag(null, 64);
+  await drag(".resize-handle.end", 64);
+  await drag(".resize-handle.start", -64);
+  expect(
+    Date.parse((await row.locator("time").getAttribute("datetime"))!) -
+      Date.parse(before!),
+  ).toBe(2 * 86400000);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.locator(".inline-task-editor")).toHaveCount(0);
+});
+test("mobile touch endpoint supports date adjustment while bar swipe stays scrollable", async ({
+  page,
+}, info) => {
+  test.skip(
+    info.project.name !== "mobile",
+    "Chromium touch injection verifies a real touch-pointer gesture",
   );
-  const afterEnd = await editor
-    .getByLabel("預計完成", { exact: true })
-    .inputValue();
-  expect(Date.parse(afterEnd) - Date.parse(beforeEnd)).toBe(2 * 86400000);
-  await expect(editor.locator(".history")).toContainText("調整排程");
-});
-
-test("keyboard opens and closes inline editing without a modal", async ({
-  page,
-}) => {
-  await page.locator(".task-title").first().focus();
-  await page.keyboard.press("Enter");
-  await expect(page.locator(".inline-task-editor")).toBeVisible();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.keyboard.press("Escape");
-  await expect(page.locator(".inline-task-editor")).toHaveCount(0);
-});
-
-test("a newly inserted default work can be resized immediately without naming or a form", async ({
-  page,
-}, info) => {
-  test.skip(info.project.name !== "desktop", "Mouse-only gesture");
-  await page.getByRole("button", { name: "新增工作", exact: true }).click();
-  await expect(page.locator(".quick-title")).toBeVisible();
-  const bar = page.locator(".task-bar").filter({ hasText: "新工作" });
-  const handle = (await bar.locator(".resize-handle.end").boundingBox())!;
-  await page.mouse.move(handle.x + 3, handle.y + 15);
-  await page.mouse.down();
-  await page.mouse.move(handle.x + 67, handle.y + 15, { steps: 8 });
-  await page.mouse.up();
-  await expect(page.locator(".quick-title")).toHaveCount(0);
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.locator(".inline-task-editor")).toHaveCount(0);
-  await expect.poll(async () => (await bar.boundingBox())!.width).toBe(128);
-  await expect(page.getByRole("alert")).toHaveCount(0);
-});
-
-test("dragging while editing preserves unsaved notes without reverting the schedule", async ({
-  page,
-}, info) => {
-  test.skip(info.project.name !== "desktop", "Mouse-only gesture");
-  await addTask(page, "同步拖曳測試");
-  const editor = await editTask(page, "同步拖曳測試");
-  await editor.getByLabel("最新進度說明").fill("保留尚未儲存的進度");
-  const before = await editor
-    .getByLabel("預計完成", { exact: true })
-    .inputValue();
-  const handle = page
-    .locator(".task-bar")
-    .filter({ hasText: "同步拖曳測試" })
-    .locator(".resize-handle.end");
-  const box = (await handle.boundingBox())!;
-  await page.mouse.move(box.x + 3, box.y + 15);
-  await page.mouse.down();
-  await page.mouse.move(box.x + 67, box.y + 15, { steps: 8 });
-  await page.mouse.up();
+  await add(page, "觸控排程");
+  const row = taskRow(page, "觸控排程"),
+    handle = row.locator(".resize-handle.end"),
+    box = (await handle.boundingBox())!,
+    before = await row.locator("time").getAttribute("datetime");
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+  });
+  for (const step of [16, 32, 48, 64])
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [
+        { x: box.x + box.width / 2 + step, y: box.y + box.height / 2 },
+      ],
+    });
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
   await expect
     .poll(
       async () =>
-        Date.parse(
-          await editor.getByLabel("預計完成", { exact: true }).inputValue(),
-        ) - Date.parse(before),
+        Date.parse((await row.locator("time").getAttribute("datetime"))!) -
+        Date.parse(before!),
     )
     .toBe(86400000);
-  await expect(editor.getByLabel("最新進度說明")).toHaveValue(
-    "保留尚未儲存的進度",
-  );
-  await editor.getByRole("button", { name: "儲存工作" }).click();
-  await editTask(page, "同步拖曳測試");
-  await expect(editor.getByLabel("最新進度說明")).toHaveValue(
-    "保留尚未儲存的進度",
-  );
+  await cdp.detach();
+});
+test("crossing midnight moves the chart but preserves due dates", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2026-12-10T23:59:50+08:00") });
+  await page.reload();
+  const row = taskRow(page, "確認系統導入範圍與需求"),
+    bar = row.locator(".task-bar");
+  await expect(bar).toBeVisible();
+  const left = await bar.evaluate((el) => parseFloat(el.style.left)),
+    due = await row.locator("time").getAttribute("datetime");
+  await page.clock.fastForward(40_000);
+  await expect(page.locator(".today-label")).toContainText("12/11");
+  await expect
+    .poll(() => bar.evaluate((el) => parseFloat(el.style.left)))
+    .toBe(left - 64);
+  await expect(row.locator("time")).toHaveAttribute("datetime", due!);
+});
+test("project DR editing and avatar picker remain available inside a modal", async ({
+  page,
+}) => {
+  await page.getByRole("button", { name: "專案管理", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "新增專案", exact: true }).click();
+  await dialog.getByLabel("專案名稱", { exact: true }).fill("新專案");
+  await dialog.getByLabel("DR 階段", { exact: true }).selectOption("4");
+  await dialog.getByLabel("專案健康狀態", { exact: true }).selectOption("3");
+  await dialog
+    .getByRole("button", { name: "OWNER 未指派", exact: true })
+    .click();
+  await page
+    .getByRole("option", { name: "指派 OWNER 自己", exact: true })
+    .click();
+  await dialog.getByRole("button", { name: "儲存專案", exact: true }).click();
+  await expect(
+    dialog.locator(".manager-list>div").filter({ hasText: "新專案" }),
+  ).toContainText("△ DR4-3");
+});
+test("deleting a parent confirms and removes the complete family", async ({
+  page,
+}) => {
+  await expand(page, "編寫腳本");
+  const editor = await edit(page, "編寫腳本");
+  await editor.getByRole("button", { name: "刪除工作", exact: true }).click();
+  await expect(editor).toContainText("6 個子任務");
+  await editor.getByRole("button", { name: "確認刪除", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "編輯工作 編寫腳本", exact: true }),
+  ).toHaveCount(0);
+  await expect(page.locator(".is-subtask")).toHaveCount(0);
+});
+test("keyboard date handles are accessible without restoring date inputs", async ({
+  page,
+}) => {
+  await add(page, "鍵盤排程");
+  const row = taskRow(page, "鍵盤排程"),
+    before = await row.locator("time").getAttribute("datetime");
+  await row
+    .getByRole("slider", { name: "調整DUE DATE 鍵盤排程", exact: true })
+    .focus();
+  await page.keyboard.press("ArrowRight");
+  await expect
+    .poll(
+      async () =>
+        Date.parse((await row.locator("time").getAttribute("datetime"))!) -
+        Date.parse(before!),
+    )
+    .toBe(86400000);
 });

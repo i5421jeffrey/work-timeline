@@ -35,10 +35,13 @@ export interface Assignee {
   name: string;
   kind: "self" | "colleague" | "vendor";
   archived: boolean;
+  avatar: string;
+  avatar_color: string;
 }
 export interface Task {
   id: string;
   title: string;
+  parent_id: string | null;
   description: string;
   project_id: string | null;
   assignee_id: string | null;
@@ -72,4 +75,9 @@ export interface Store {
   deleteTask(id: string): Promise<void>;
   saveProject(project: Project): Promise<void>;
   saveAssignee(assignee: Assignee): Promise<void>;
+  moveTaskProject(
+    id: string,
+    projectId: string | null,
+    expectedProject: string | null,
+  ): Promise<void>;
 }

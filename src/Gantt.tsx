@@ -1,19 +1,37 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { PointerEvent } from "react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import {
   addDays,
   differenceInCalendarDays,
   format,
-  isWeekend,
   startOfDay,
+  startOfISOWeek,
 } from "date-fns";
-import { AlertTriangle, Check, Pencil, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  GripVertical,
+  Pencil,
+  Plus,
+  X,
+} from "lucide-react";
 import type { Project, Snapshot, Task } from "./types";
 import { statuses } from "./types";
 import { TaskEditor } from "./Dialogs";
+import { OwnerPicker } from "./Owner";
 import ProjectEditor from "./ProjectEditor";
 import { drStatuses, projectCode } from "./project";
+import { childrenOf, taskProgress, weekLabel } from "./tasks";
 import {
   dateToX,
   DAYS,
@@ -23,6 +41,8 @@ import {
   timelineStart,
 } from "./time";
 
+const HEADER = 86;
+type Row = { kind: "task"; task: Task } | { kind: "add"; parent: Task };
 interface Props {
   tasks: Task[];
   data: Snapshot;
@@ -32,10 +52,13 @@ interface Props {
   busy: boolean;
   quickId: string | null;
   onQuickDone(): void;
-  onSave(task: Task, update?: string): Promise<void>;
+  onSave(task: Task): Promise<void>;
   onDelete(task: Task): Promise<void>;
   onSaveProject(project: Project): Promise<void>;
   onReschedule(task: Task): Promise<void>;
+  onAddSubtask(parent: Task): Promise<Task | null>;
+  onMoveProject(id: string, projectId: string | null): Promise<void>;
+  onDragTarget(id: string | null): void;
   following: boolean;
   setFollowing(value: boolean): void;
 }
@@ -52,43 +75,67 @@ export default function Gantt(props: Props) {
     onDelete,
     onSaveProject,
     onReschedule,
+    onAddSubtask,
+    onMoveProject,
+    onDragTarget,
     following,
     setFollowing,
     busy,
   } = props;
   const { projects, assignees } = data;
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editTab, setEditTab] = useState<"task" | "project">("task");
+  const [editingId, setEditingId] = useState<string | null>(null),
+    [editTab, setEditTab] = useState<"task" | "project">("task");
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const onSelect = (task: Task) => {
     setEditingId(task.id);
     setEditTab("task");
   };
+  useEffect(() => {
+    const task = data.tasks.find((t) => t.id === quickId);
+    if (task?.parent_id)
+      setExpanded((previous) => new Set([...previous, task.parent_id!]));
+  }, [quickId, data.tasks]);
+  const rows = useMemo<Row[]>(
+    () =>
+      tasks
+        .filter((t) => !t.parent_id)
+        .flatMap((root) => {
+          const result: Row[] = [{ kind: "task", task: root }];
+          if (expanded.has(root.id)) {
+            result.push(
+              ...childrenOf(tasks, root.id).map((task) => ({
+                kind: "task" as const,
+                task,
+              })),
+            );
+            result.push({ kind: "add", parent: root });
+          }
+          return result;
+        }),
+    [tasks, expanded],
+  );
   const scroll = useRef<HTMLDivElement>(null);
   const [dimensions, setDimensions] = useState({
     width: 1000,
     height: 600,
-    left: 332,
+    left: 380,
   });
-  const [scrollX, setScrollX] = useState(0);
-  const [scrollY, setScrollY] = useState(0);
-  const [drag, setDrag] = useState<{
-    id: string;
-    mode: string;
-    origin: number;
-    days: number;
-  } | null>(null);
-  const dragRef = useRef(drag);
-  const moved = useRef(false);
+  const [scrollX, setScrollX] = useState(0),
+    [scrollY, setScrollY] = useState(0);
+  type Drag = { id: string; mode: string; origin: number; days: number };
+  const [drag, setDrag] = useState<Drag | null>(null),
+    dragRef = useRef<Drag | null>(null),
+    moved = useRef(false);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const day = format(now, "yyyy-MM-dd");
   const earliest = tasks.reduce(
-    (min, task) => Math.min(min, Date.parse(task.planned_start)),
-    Infinity,
-  );
-  const latest = tasks.reduce(
-    (max, task) => Math.max(max, Date.parse(task.planned_end)),
-    -Infinity,
-  );
+      (min, t) => Math.min(min, Date.parse(t.planned_start)),
+      Infinity,
+    ),
+    latest = tasks.reduce(
+      (max, t) => Math.max(max, Date.parse(t.planned_end)),
+      -Infinity,
+    );
   const start = useMemo(() => {
     const baseline = timelineStart(new Date(day + "T12:00:00"));
     return Number.isFinite(earliest) && earliest < baseline.getTime()
@@ -102,42 +149,50 @@ export default function Gantt(props: Props) {
       ? differenceInCalendarDays(new Date(latest), start) + 31
       : 0,
   );
-  const todayX = dateToX(startOfDay(now), start, dayWidth);
-  const target = useRef<number | null>(null);
-  const lastTodayToken = useRef(todayToken);
+  const todayX = dateToX(startOfDay(now), start, dayWidth),
+    target = useRef<number | null>(null),
+    lastTodayToken = useRef(todayToken);
   const previous = useRef({ width: dayWidth, start: start.getTime() });
   const virtualizer = useVirtualizer({
-    count: tasks.length,
+    count: rows.length,
     getScrollElement: () => scroll.current,
     estimateSize: () => ROW_HEIGHT,
-    getItemKey: (index) => tasks[index].id,
+    getItemKey: (index) =>
+      rows[index].kind === "task"
+        ? rows[index].task.id
+        : `add-${rows[index].parent.id}`,
     rangeExtractor: (range) => {
       const indices = defaultRangeExtractor(range);
       for (const id of [editingId, quickId]) {
-        const index = tasks.findIndex((t) => t.id === id);
+        const index = rows.findIndex(
+          (r) => r.kind === "task" && r.task.id === id,
+        );
         if (index >= 0) indices.push(index);
       }
       return [...new Set(indices)].sort((a, b) => a - b);
     },
     overscan: 8,
-    scrollMargin: 68,
-    scrollPaddingStart: 68,
+    scrollMargin: HEADER,
+    scrollPaddingStart: HEADER,
   });
   useLayoutEffect(() => {
     const id = quickId || editingId;
     if (!id) return;
-    const index = tasks.findIndex((t) => t.id === id);
+    const index = rows.findIndex((r) => r.kind === "task" && r.task.id === id);
     if (index >= 0) virtualizer.scrollToIndex(index, { align: "auto" });
-  }, [quickId, editingId, tasks, virtualizer]);
+  }, [quickId, editingId, rows, virtualizer]);
   useLayoutEffect(() => {
-    const node = scroll.current!;
-    const observer = new ResizeObserver(() =>
-      setDimensions({
-        width: node.clientWidth,
-        height: node.clientHeight,
-        left: matchMedia("(max-width: 700px)").matches ? 168 : 332,
-      }),
-    );
+    const node = scroll.current!,
+      observer = new ResizeObserver(() =>
+        setDimensions({
+          width: node.clientWidth,
+          height: node.clientHeight,
+          left:
+            parseFloat(
+              getComputedStyle(node).getPropertyValue("--task-list-width"),
+            ) || 380,
+        }),
+      );
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
@@ -154,11 +209,11 @@ export default function Gantt(props: Props) {
   useLayoutEffect(() => {
     if (following) center();
     else if (scroll.current) {
-      const old = previous.current;
-      const half = (dimensions.width - dimensions.left) / 2;
-      const days = (scroll.current.scrollLeft + half) / old.width;
-      const date = addDays(new Date(old.start), Math.floor(days));
-      const x = dateToX(date, start, dayWidth) + (days % 1) * dayWidth;
+      const old = previous.current,
+        half = (dimensions.width - dimensions.left) / 2,
+        days = (scroll.current.scrollLeft + half) / old.width;
+      const date = addDays(new Date(old.start), Math.floor(days)),
+        x = dateToX(date, start, dayWidth) + (days % 1) * dayWidth;
       target.current = Math.max(0, x - half);
       scroll.current.scrollLeft = target.current;
       setScrollX(scroll.current.scrollLeft);
@@ -171,37 +226,32 @@ export default function Gantt(props: Props) {
       lastTodayToken.current = todayToken;
     }
   }, [todayToken, center]);
-  const first = Math.max(0, Math.floor(scrollX / dayWidth) - 2);
-  const last = Math.min(
-    dayCount,
-    Math.ceil((scrollX + dimensions.width) / dayWidth) + 2,
-  );
+  const first = Math.max(0, Math.floor(scrollX / dayWidth) - 2),
+    last = Math.min(
+      dayCount,
+      Math.ceil((scrollX + dimensions.width) / dayWidth) + 2,
+    );
   const days = Array.from(
     { length: Math.max(0, last - first) },
     (_, i) => first + i,
   );
-  const grid = (
-    <>
-      {days.map((i) => {
-        const date = addDays(start, i);
-        return (
-          <div
-            key={i}
-            className={`grid-day ${isWeekend(date) ? "weekend" : ""}`}
-            style={{ left: dimensions.left + i * dayWidth, width: dayWidth }}
-          />
-        );
-      })}
-    </>
-  );
+  const weeks: Date[] = [];
+  for (
+    let date = startOfISOWeek(addDays(start, first));
+    date <= addDays(start, last);
+    date = addDays(date, 7)
+  )
+    weeks.push(date);
   function begin(event: PointerEvent, task: Task, mode: string) {
-    if (event.pointerType === "touch") {
+    if (busy) return;
+    if (event.pointerType === "touch" && mode === "move") {
       touchStart.current = { x: event.clientX, y: event.clientY };
       moved.current = false;
       return;
     }
-    if (busy || event.button !== 0) return;
+    if (event.button !== 0) return;
     event.stopPropagation();
+    if (event.pointerType === "touch") event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     moved.current = false;
     const next = { id: task.id, mode, origin: event.clientX, days: 0 };
@@ -209,7 +259,7 @@ export default function Gantt(props: Props) {
     setDrag(next);
   }
   function move(event: PointerEvent) {
-    if (event.pointerType === "touch" && touchStart.current) {
+    if (touchStart.current && !dragRef.current) {
       if (
         Math.hypot(
           event.clientX - touchStart.current.x,
@@ -227,38 +277,37 @@ export default function Gantt(props: Props) {
     dragRef.current = next;
     setDrag(next);
   }
-  function preview(task: Task) {
-    if (!drag || drag.id !== task.id) return task;
-    const updated = { ...task };
-    if (drag.mode !== "end")
-      updated.planned_start = shiftDate(task.planned_start, drag.days);
-    if (drag.mode !== "start")
-      updated.planned_end = shiftDate(task.planned_end, drag.days);
-    return new Date(updated.planned_end) >= new Date(updated.planned_start)
-      ? updated
-      : task;
+  function preview(task: Task, current = drag) {
+    if (!current || current.id !== task.id) return task;
+    const result = { ...task };
+    if (current.mode !== "end")
+      result.planned_start = shiftDate(task.planned_start, current.days);
+    if (current.mode !== "start")
+      result.planned_end = shiftDate(task.planned_end, current.days);
+    return result.planned_end >= result.planned_start ? result : task;
   }
   function end(event: PointerEvent, task: Task) {
-    if (event.pointerType === "touch") {
-      if (touchStart.current && !moved.current) onSelect(task);
+    if (touchStart.current && !dragRef.current) {
+      if (!moved.current) onSelect(task);
       touchStart.current = null;
       return;
     }
-    if (!dragRef.current) return;
+    const current = dragRef.current;
+    if (!current) return;
     event.stopPropagation();
-    const changed = preview(task);
+    const result = preview(task, current);
     dragRef.current = null;
     setDrag(null);
     if (
-      changed.planned_start !== task.planned_start ||
-      changed.planned_end !== task.planned_end
+      result.planned_start !== task.planned_start ||
+      result.planned_end !== task.planned_end
     )
-      void onReschedule(changed);
-    else if (!moved.current) onSelect(task);
+      void onReschedule(result);
+    else if (!moved.current && current.mode === "move") onSelect(task);
   }
   return (
     <div
-      className="gantt"
+      className="gantt hierarchical-gantt"
       ref={scroll}
       role="region"
       aria-label="工作甘特圖，可水平與垂直捲動"
@@ -282,19 +331,37 @@ export default function Gantt(props: Props) {
           minHeight: "100%",
         }}
       >
-        <div className="timeline-header">
-          <div className="fixed-label header-label">
+        <div className="timeline-header" style={{ height: HEADER }}>
+          <div
+            className="fixed-label header-label tree-header"
+            style={{ height: HEADER }}
+          >
             <span>
-              工作項目 <small>{tasks.length}</small>
+              工作項目 <small>{tasks.filter((t) => !t.parent_id).length}</small>
             </span>
-            <span>負責人</span>
+            <span>OWNER</span>
+            <span>DUE DATE</span>
+            <span />
           </div>
+          {weeks.map((date) => (
+            <div
+              key={date.toISOString()}
+              className="week-cell"
+              style={{
+                left: dimensions.left + dateToX(date, start, dayWidth),
+                width: 7 * dayWidth,
+              }}
+            >
+              {weekLabel(date)}
+            </div>
+          ))}
           {days.map((i) => {
             const date = addDays(start, i);
             return (
               <div
                 key={i}
-                className={`date-cell ${isWeekend(date) ? "muted" : ""}`}
+                className="date-cell"
+                data-date={format(date, "yyyy-MM-dd")}
                 style={{
                   left: dimensions.left + i * dayWidth,
                   width: dayWidth,
@@ -332,56 +399,128 @@ export default function Gantt(props: Props) {
           style={{
             height: Math.max(
               virtualizer.getTotalSize(),
-              dimensions.height - 68,
+              dimensions.height - HEADER,
             ),
           }}
         >
-          {grid}
+          {days.map((i) => (
+            <div
+              key={i}
+              className="grid-day"
+              style={{ left: dimensions.left + i * dayWidth, width: dayWidth }}
+            />
+          ))}
           <div
             className="today-line"
             style={{ left: dimensions.left + todayX }}
           />
-          {!tasks.length && (
+          {!rows.length && (
             <div
               className="empty-timeline"
               style={{
                 left: dimensions.left + scrollX,
-                width: Math.max(180, dimensions.width - dimensions.left),
+                width: Math.max(120, dimensions.width - dimensions.left),
               }}
             >
-              目前沒有符合條件的工作
-              <br />
-              <small>新增工作，或調整上方篩選條件</small>
+              尚無工作
             </div>
           )}
           {virtualizer.getVirtualItems().map((item) => {
-            const task = tasks[item.index],
-              shown = preview(task);
-            const x = dateToX(shown.planned_start, start, dayWidth);
-            const endX = dateToX(shown.planned_end, start, dayWidth);
-            const status = statuses[task.status];
-            const project = projects.find((p) => p.id === task.project_id);
-            const rowY = item.start - scrollY;
-            const spaceBelow = dimensions.height - rowY - ROW_HEIGHT;
-            const spaceAbove = rowY - 68;
-            const above = spaceBelow < 240 && spaceAbove > spaceBelow;
+            const row = rows[item.index];
+            if (row.kind === "add")
+              return (
+                <div
+                  key={`add-${row.parent.id}`}
+                  className="task-row add-child-row"
+                  style={{
+                    height: item.size,
+                    transform: `translateY(${item.start - HEADER}px)`,
+                  }}
+                >
+                  <div className="fixed-label task-left">
+                    <button
+                      className="add-subtask"
+                      disabled={busy || !!quickId}
+                      aria-label={`新增子任務 ${row.parent.title}`}
+                      onClick={() => void onAddSubtask(row.parent)}
+                    >
+                      <Plus size={12} />
+                      新增子任務
+                    </button>
+                  </div>
+                </div>
+              );
+            const task = row.task,
+              shown = preview(task),
+              x = dateToX(shown.planned_start, start, dayWidth),
+              endX = dateToX(shown.planned_end, start, dayWidth);
+            const status = statuses[task.status],
+              project = projects.find((p) => p.id === task.project_id),
+              children = childrenOf(data.tasks, task.id),
+              progress = taskProgress(task, data.tasks),
+              isChild = !!task.parent_id;
+            const rowY = item.start - scrollY,
+              spaceBelow = dimensions.height - rowY - ROW_HEIGHT,
+              spaceAbove = rowY - HEADER,
+              above = spaceBelow < 240 && spaceAbove > spaceBelow;
             const panelHeight = Math.max(
               120,
               Math.min(480, (above ? spaceAbove : spaceBelow) - 2),
             );
             return (
               <div
-                className={`task-row ${editingId === task.id ? "is-editing" : ""}`}
+                className={`task-row ${isChild ? "is-subtask" : ""} ${editingId === task.id ? "is-editing" : ""}`}
                 key={task.id}
+                data-task-id={task.id}
+                data-parent-id={task.parent_id || ""}
                 style={{
                   height: item.size,
-                  transform: `translateY(${item.start - 68}px)`,
+                  transform: `translateY(${item.start - HEADER}px)`,
                 }}
               >
                 <div
                   className={`fixed-label task-left ${editingId === task.id ? "is-editing" : ""}`}
                 >
-                  <div className="task-label">
+                  <div className="task-label tree-label">
+                    {isChild ? (
+                      <span className="child-branch">└</span>
+                    ) : (
+                      <ProjectMoveHandle
+                        task={task}
+                        disabled={busy || quickId === task.id}
+                        onMove={onMoveProject}
+                        onTarget={onDragTarget}
+                      />
+                    )}
+                    {isChild ? (
+                      <span />
+                    ) : (
+                      <button
+                        className="icon-button expand-task"
+                        aria-label={`${expanded.has(task.id) ? "收合" : "展開"}子任務 ${task.title}`}
+                        aria-expanded={expanded.has(task.id)}
+                        onClick={() => {
+                          setExpanded((old) => {
+                            const next = new Set(old);
+                            if (next.has(task.id)) {
+                              next.delete(task.id);
+                              if (
+                                data.tasks.find((t) => t.id === editingId)
+                                  ?.parent_id === task.id
+                              )
+                                setEditingId(null);
+                            } else next.add(task.id);
+                            return next;
+                          });
+                        }}
+                      >
+                        {expanded.has(task.id) ? (
+                          <ChevronDown size={12} />
+                        ) : (
+                          <ChevronRight size={12} />
+                        )}
+                      </button>
+                    )}
                     <span className="task-copy">
                       {quickId === task.id ? (
                         <QuickTitle
@@ -393,8 +532,8 @@ export default function Gantt(props: Props) {
                       ) : (
                         <button
                           className="task-title"
-                          onClick={() => onSelect(task)}
                           title={task.title}
+                          onClick={() => onSelect(task)}
                         >
                           <i
                             className="status-dot"
@@ -404,31 +543,67 @@ export default function Gantt(props: Props) {
                         </button>
                       )}
                       <small>
-                        <i style={{ background: project?.color || "#777" }} />
-                        {project?.name || "未分類"}
-                        {project?.dr_status && (
-                          <button
-                            className="dr-badge"
-                            style={{
-                              color: drStatuses[project.dr_status].color,
-                            }}
-                            title={`${projectCode(project)} ${drStatuses[project.dr_status].label}`}
-                            onClick={() => {
-                              setEditingId(task.id);
-                              setEditTab("project");
-                            }}
-                          >
-                            {drStatuses[project.dr_status].symbol}{" "}
-                            {projectCode(project)}
-                          </button>
+                        {isChild ? (
+                          <span>{status.label}</span>
+                        ) : (
+                          <>
+                            <i
+                              style={{ background: project?.color || "#777" }}
+                            />
+                            {project?.name || "未分類"}
+                            {project?.dr_status && (
+                              <button
+                                className="dr-badge"
+                                style={{
+                                  color: drStatuses[project.dr_status].color,
+                                }}
+                                title={`${projectCode(project)} ${drStatuses[project.dr_status].label}`}
+                                onClick={() => {
+                                  setEditingId(task.id);
+                                  setEditTab("project");
+                                }}
+                              >
+                                {drStatuses[project.dr_status].symbol}{" "}
+                                {projectCode(project)}
+                              </button>
+                            )}
+                            {children.length > 0 && (
+                              <span
+                                className="subtask-count"
+                                title="子任務完成數"
+                              >
+                                {
+                                  children.filter(
+                                    (t) => t.status === "completed",
+                                  ).length
+                                }
+                                /{children.length}
+                              </span>
+                            )}
+                          </>
                         )}
-                        {isOverdue(task, now) && <em>逾期</em>}
                       </small>
                     </span>
-                    <span className="assignee-cell">
-                      {assignees.find((a) => a.id === task.assignee_id)?.name ||
-                        "未指派"}
-                    </span>
+                    <OwnerPicker
+                      owners={assignees}
+                      value={task.assignee_id}
+                      disabled={busy || quickId === task.id}
+                      onChange={(id) => onSave({ ...task, assignee_id: id })}
+                    />
+                    <time
+                      className={`due-date ${isOverdue(shown, now) ? "overdue" : ""}`}
+                      dateTime={shown.planned_end}
+                      title={`DUE DATE ${format(new Date(shown.planned_end), "yyyy-MM-dd HH:mm")}`}
+                      aria-label={`DUE DATE ${task.title}`}
+                    >
+                      {format(
+                        new Date(shown.planned_end),
+                        new Date(shown.planned_end).getFullYear() ===
+                          now.getFullYear()
+                          ? "MM/dd"
+                          : "yy/MM/dd",
+                      )}
+                    </time>
                     <button
                       className="icon-button row-edit"
                       aria-label={`${editingId === task.id ? "收起" : "編輯"}工作 ${task.title}`}
@@ -485,8 +660,8 @@ export default function Gantt(props: Props) {
                           data={data}
                           busy={busy}
                           onClose={() => setEditingId(null)}
-                          onSave={async (value, update) => {
-                            await onSave(value, update);
+                          onSave={async (value) => {
+                            await onSave(value);
                             setEditingId(null);
                           }}
                           onDelete={async (value) => {
@@ -498,9 +673,10 @@ export default function Gantt(props: Props) {
                     </div>
                   )}
                 </div>
-                <button
-                  className={`task-bar ${isOverdue(task, now) ? "overdue" : ""} ${drag?.id === task.id ? "dragging" : ""}`}
-                  aria-label={`${task.title}，${status.label}，${task.progress}%`}
+                <div
+                  role="group"
+                  className={`task-bar ${children.length ? "parent-bar" : ""} ${isOverdue(shown, now) ? "overdue" : ""} ${drag?.id === task.id ? "dragging" : ""}`}
+                  aria-label={`${task.title}，${status.label}，${progress}%，DUE DATE ${format(new Date(shown.planned_end), "yyyy-MM-dd")}`}
                   style={
                     {
                       left: dimensions.left + x,
@@ -516,37 +692,74 @@ export default function Gantt(props: Props) {
                     touchStart.current = null;
                     setDrag(null);
                   }}
-                  onClick={(e) => {
-                    if (
-                      e.detail === 0 ||
-                      (e.nativeEvent instanceof MouseEvent &&
-                        !("PointerEvent" in window))
-                    )
-                      onSelect(task);
-                  }}
                 >
+                  <button
+                    className="bar-open"
+                    aria-label={`編輯甘特 ${task.title}`}
+                    onClick={(e) => {
+                      if (e.detail === 0) onSelect(task);
+                    }}
+                  >
+                    <span
+                      className="bar-fill"
+                      style={{ width: `${progress}%` }}
+                    />
+                    <span className="bar-text">
+                      {task.status === "completed" ? (
+                        <Check size={12} />
+                      ) : isOverdue(shown, now) ? (
+                        <AlertTriangle size={12} />
+                      ) : null}
+                      {task.title}
+                      <b>{progress}%</b>
+                    </span>
+                  </button>
                   <span
-                    className="bar-fill"
-                    style={{ width: `${task.progress}%` }}
+                    className="due-endpoint"
+                    title={`DUE DATE ${format(new Date(shown.planned_end), "yyyy-MM-dd")}`}
+                    aria-hidden="true"
                   />
-                  <span className="bar-text">
-                    {task.status === "completed" ? (
-                      <Check size={12} />
-                    ) : isOverdue(task, now) ? (
-                      <AlertTriangle size={12} />
-                    ) : null}
-                    {task.title}
-                    <b>{task.progress}%</b>
-                  </span>
-                  <span
-                    className="resize-handle start"
-                    onPointerDown={(e) => begin(e, task, "start")}
-                  />
-                  <span
-                    className="resize-handle end"
-                    onPointerDown={(e) => begin(e, task, "end")}
-                  />
-                </button>
+                  {(["start", "end"] as const).map((mode) => (
+                    <span
+                      key={mode}
+                      className={`resize-handle ${mode}`}
+                      role="slider"
+                      tabIndex={0}
+                      aria-label={`調整${mode === "start" ? "開始" : "DUE DATE"} ${task.title}`}
+                      aria-valuenow={Date.parse(
+                        mode === "start"
+                          ? shown.planned_start
+                          : shown.planned_end,
+                      )}
+                      aria-valuetext={format(
+                        new Date(
+                          mode === "start"
+                            ? shown.planned_start
+                            : shown.planned_end,
+                        ),
+                        "yyyy-MM-dd",
+                      )}
+                      onPointerDown={(e) => begin(e, task, mode)}
+                      onKeyDown={(e) => {
+                        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight")
+                          return;
+                        e.preventDefault();
+                        if (busy) return;
+                        const field =
+                            mode === "start" ? "planned_start" : "planned_end",
+                          changed = {
+                            ...task,
+                            [field]: shiftDate(
+                              task[field],
+                              e.key === "ArrowLeft" ? -1 : 1,
+                            ),
+                          };
+                        if (changed.planned_end >= changed.planned_start)
+                          void onReschedule(changed);
+                      }}
+                    />
+                  ))}
+                </div>
               </div>
             );
           })}
@@ -555,7 +768,80 @@ export default function Gantt(props: Props) {
     </div>
   );
 }
-
+function ProjectMoveHandle({
+  task,
+  disabled,
+  onMove,
+  onTarget,
+}: {
+  task: Task;
+  disabled: boolean;
+  onMove(id: string, target: string | null): Promise<void>;
+  onTarget(id: string | null): void;
+}) {
+  const pointer = useRef<{
+    x: number;
+    y: number;
+    moved: boolean;
+    target: string | null;
+  } | null>(null);
+  const [moving, setMoving] = useState(false);
+  function cancel() {
+    pointer.current = null;
+    setMoving(false);
+    onTarget(null);
+  }
+  return (
+    <button
+      className={`icon-button project-move-handle ${moving ? "moving" : ""}`}
+      disabled={disabled}
+      title="拖曳主工作到其他專案"
+      aria-label={`移動專案 ${task.title}`}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        pointer.current = {
+          x: e.clientX,
+          y: e.clientY,
+          moved: false,
+          target: null,
+        };
+      }}
+      onPointerMove={(e) => {
+        const current = pointer.current;
+        if (!current) return;
+        if (Math.hypot(e.clientX - current.x, e.clientY - current.y) > 6) {
+          current.moved = true;
+          setMoving(true);
+        }
+        if (current.moved) {
+          const el = document
+            .elementFromPoint(e.clientX, e.clientY)
+            ?.closest<HTMLElement>("[data-project-drop]");
+          current.target = el?.dataset.projectDrop || null;
+          onTarget(current.target);
+        }
+      }}
+      onPointerUp={() => {
+        const current = pointer.current;
+        cancel();
+        if (current?.moved && current.target)
+          void onMove(
+            task.id,
+            current.target === "__none__" ? null : current.target,
+          ).catch(() => {});
+      }}
+      onPointerCancel={cancel}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") cancel();
+      }}
+    >
+      <GripVertical size={13} />
+    </button>
+  );
+}
 function QuickTitle({
   task,
   busy,
@@ -567,9 +853,9 @@ function QuickTitle({
   onSave(task: Task): Promise<void>;
   onDone(): void;
 }) {
-  const [value, setValue] = useState(task.title);
-  const ref = useRef<HTMLInputElement>(null);
-  const saving = useRef(false);
+  const [value, setValue] = useState(task.title),
+    ref = useRef<HTMLInputElement>(null),
+    saving = useRef(false);
   useLayoutEffect(() => {
     ref.current?.focus({ preventScroll: true });
     ref.current?.select();
@@ -582,7 +868,7 @@ function QuickTitle({
         await onSave({ ...task, title: value.trim() });
       onDone();
     } catch {
-      /* parent retains an error banner and this input */
+      /* parent banner */
     } finally {
       saving.current = false;
     }

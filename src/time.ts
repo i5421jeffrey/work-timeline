@@ -70,6 +70,7 @@ export function newTask(): Task {
   start.setMinutes(0, 0, 0);
   return {
     id: crypto.randomUUID(),
+    parent_id: null,
     title: "",
     description: "",
     project_id: null,

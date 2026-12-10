@@ -10,6 +10,7 @@ import type {
 } from "./types";
 import { newTask, validateTask } from "./time";
 import { newProject, validateProject } from "./project";
+import { childrenOf, normalizeProgress, validateHierarchy } from "./tasks";
 
 const url = import.meta.env.VITE_SUPABASE_URL;
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
@@ -75,6 +76,17 @@ export const cloudStore: Store = {
   async saveAssignee(assignee) {
     check((await supabase!.from("assignees").upsert(assignee)).error);
   },
+  async moveTaskProject(id, projectId, expectedProject) {
+    check(
+      (
+        await supabase!.rpc("move_task_project", {
+          task_uuid: id,
+          target_project: projectId,
+          expected_project: expectedProject,
+        })
+      ).error,
+    );
+  },
 };
 
 export function createDemoStore(): Store {
@@ -93,18 +105,24 @@ export function createDemoStore(): Store {
       name: "自己",
       kind: "self" as const,
       archived: false,
+      avatar: "person",
+      avatar_color: "#285f99",
     },
     {
       id: crypto.randomUUID(),
       name: "工程同事",
       kind: "colleague" as const,
       archived: false,
+      avatar: "cat",
+      avatar_color: "#24675b",
     },
     {
       id: crypto.randomUUID(),
       name: "設備廠商",
       kind: "vendor" as const,
       archived: false,
+      avatar: "bot",
+      avatar_color: "#815a24",
     },
   ];
   const seeds: [
@@ -120,7 +138,7 @@ export function createDemoStore(): Store {
     ["追蹤廠商報價與交付時程", 0, 2, -3, 5, "waiting", 35],
     ["建立自動化流程測試案例", 1, 0, 1, 8, "not_started", 0],
     ["驗證資料串接與異常處理", 2, 1, -4, 2, "in_progress", 50],
-    ["設備訊息分析工具調整", 3, 0, -6, -1, "blocked", 40],
+    ["編寫腳本", 3, 0, -1, 8, "in_progress", 0],
     ["彙整本週設備維修紀錄", 4, 1, -2, 1, "in_progress", 80],
     ["完成第一階段規格整理", 0, 0, -9, -4, "completed", 100],
     ["安排下階段驗收與測試", 3, 2, 5, 12, "not_started", 0],
@@ -144,6 +162,34 @@ export function createDemoStore(): Store {
     })),
     updates: [],
   };
+  const script = data.tasks.find((t) => t.title === "編寫腳本")!;
+  [
+    "錄製畫面",
+    "分析畫面截圖",
+    "確認參數",
+    "確認異常流程",
+    "畫出架構圖",
+    "畫出完整分支",
+  ].forEach((title, i) => {
+    data.tasks.push({
+      ...newTask(),
+      title,
+      parent_id: script.id,
+      project_id: script.project_id,
+      assignee_id: assignees[i % assignees.length].id,
+      planned_start: addDays(today, i - 1).toISOString(),
+      planned_end: addDays(today, i + 1).toISOString(),
+      status:
+        i < 2
+          ? "completed"
+          : i === 2
+            ? "in_progress"
+            : i === 3
+              ? "waiting"
+              : "not_started",
+    });
+  });
+  data.tasks = normalizeProgress(data.tasks);
   return {
     async load() {
       return structuredClone(data);
@@ -152,8 +198,34 @@ export function createDemoStore(): Store {
       const error = validateTask(task);
       if (error) throw new Error(error);
       const old = data.tasks.find((t) => t.id === task.id);
-      const saved = { ...task, updated_at: new Date().toISOString() };
+      if (old && old.parent_id !== task.parent_id)
+        throw new Error("不能變更子任務的主工作");
+      const parent = data.tasks.find((t) => t.id === task.parent_id);
+      const saved = {
+        ...task,
+        project_id: parent
+          ? parent.project_id
+          : old
+            ? old.project_id
+            : task.project_id,
+        actual_start: old?.actual_start || null,
+        actual_end:
+          old?.actual_end ||
+          (task.status === "completed" ? new Date().toISOString() : null),
+        notes: old?.notes || "",
+        latest_update: old?.latest_update || "",
+        estimated_hours: old?.estimated_hours || 0,
+        updated_at: new Date().toISOString(),
+      };
+      const hierarchyError = validateHierarchy(saved, data.tasks);
+      if (hierarchyError) throw new Error(hierarchyError);
+      if (
+        saved.status === "completed" &&
+        childrenOf(data.tasks, saved.id).some((t) => t.status !== "completed")
+      )
+        throw new Error("請先完成所有子任務");
       data.tasks = [saved, ...data.tasks.filter((t) => t.id !== task.id)];
+      data.tasks = normalizeProgress(data.tasks);
       data.updates.unshift({
         id: crypto.randomUUID(),
         task_id: task.id,
@@ -162,10 +234,11 @@ export function createDemoStore(): Store {
       });
     },
     async deleteTask(id) {
+      const ids = new Set([id, ...childrenOf(data.tasks, id).map((t) => t.id)]);
       data = {
         ...data,
-        tasks: data.tasks.filter((t) => t.id !== id),
-        updates: data.updates.filter((u) => u.task_id !== id),
+        tasks: normalizeProgress(data.tasks.filter((t) => !ids.has(t.id))),
+        updates: data.updates.filter((u) => !ids.has(u.task_id)),
       };
     },
     async saveProject(project) {
@@ -184,6 +257,27 @@ export function createDemoStore(): Store {
         ...data.assignees.filter((a) => a.id !== assignee.id),
         assignee,
       ];
+    },
+    async moveTaskProject(id, projectId, expectedProject) {
+      const root = data.tasks.find((t) => t.id === id);
+      if (!root || root.parent_id)
+        throw new Error("請拖曳主工作，子任務會一起移動");
+      if (root.project_id !== expectedProject)
+        throw new Error("專案已改變，請重新載入");
+      if (
+        projectId &&
+        !data.projects.some((p) => p.id === projectId && !p.archived)
+      )
+        throw new Error("目標專案不存在或已封存");
+      data.tasks = data.tasks.map((t) =>
+        t.id === id || t.parent_id === id
+          ? {
+              ...t,
+              project_id: projectId,
+              updated_at: new Date().toISOString(),
+            }
+          : t,
+      );
     },
   };
 }

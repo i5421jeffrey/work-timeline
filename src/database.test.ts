@@ -15,6 +15,26 @@ const task: Task = {
   assignee_id: personId,
 };
 let db: PGlite;
+let migratedLegacy: Record<string, unknown>;
+const familyRoot: Task = {
+  ...newTask(),
+  title: "Parent",
+  project_id: projectId,
+};
+const childA: Task = {
+  ...newTask(),
+  title: "Child A",
+  parent_id: familyRoot.id,
+  project_id: projectId,
+  status: "completed",
+};
+const childB: Task = {
+  ...newTask(),
+  title: "Child B",
+  parent_id: familyRoot.id,
+  project_id: projectId,
+};
+const targetProject = "77777777-7777-4777-8777-777777777777";
 async function asUser(id: string) {
   await db.exec(
     `reset role; set role authenticated; set request.jwt.claim.sub = '${id}';`,
@@ -60,6 +80,27 @@ beforeAll(async () => {
       "utf8",
     ),
   );
+  await db.query(
+    "insert into public.tasks(id,owner_id,title,planned_start,planned_end,progress,notes,actual_start,estimated_hours) values ('66666666-6666-4666-8666-666666666666',$1,'Legacy work','2026-01-01','2026-01-02',42,'keep legacy notes','2025-12-31',3)",
+    [A],
+  );
+  await db.exec(
+    readFileSync(
+      new URL(
+        "../supabase/migrations/202612100003_subtasks_owners.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  migratedLegacy = (
+    await db.query(
+      "select progress,legacy_progress,notes,estimated_hours,actual_start is not null as actual_preserved from public.tasks where id='66666666-6666-4666-8666-666666666666'",
+    )
+  ).rows[0] as Record<string, unknown>;
+  await db.query(
+    "delete from public.tasks where id='66666666-6666-4666-8666-666666666666'",
+  );
 }, 30_000);
 afterAll(async () => {
   await db?.close();
@@ -68,6 +109,15 @@ afterAll(async () => {
 describe.sequential(
   "real PostgreSQL migration and RLS (PGlite with mocked auth.uid)",
   () => {
+    it("preserves old fields and backs up manual progress while enabling automatic progress", () => {
+      expect(migratedLegacy).toEqual({
+        progress: 0,
+        legacy_progress: 42,
+        notes: "keep legacy notes",
+        estimated_hours: "3",
+        actual_preserved: true,
+      });
+    });
     it("creates project, person and task with atomic progress note", async () => {
       await asUser(A);
       await db.query("insert into public.projects(id,name) values ($1,'RCM')", [
@@ -208,6 +258,156 @@ describe.sequential(
       await db.query("delete from public.tasks where id=$1", [task.id]);
       expect(
         (await db.query("select * from public.task_updates")).rows,
+      ).toHaveLength(0);
+    });
+    it("computes parent progress on insert/update/delete and does not auto-complete", async () => {
+      await asUser(A);
+      await save(familyRoot);
+      await save(childA);
+      await save(childB);
+      const root = async () =>
+        (
+          await db.query<{ progress: number; status: string }>(
+            "select progress,status from public.tasks where id=$1",
+            [familyRoot.id],
+          )
+        ).rows[0];
+      expect(await root()).toEqual({ progress: 50, status: "not_started" });
+      await db.query("update public.tasks set progress=97 where id=$1", [
+        familyRoot.id,
+      ]);
+      expect((await root()).progress).toBe(50);
+      await expect(
+        save({ ...familyRoot, status: "completed" }),
+      ).rejects.toThrow(/subtasks/);
+      await save({ ...childB, status: "completed" });
+      expect(await root()).toEqual({ progress: 100, status: "not_started" });
+      await save({ ...familyRoot, status: "completed" });
+      await save({ ...childB, status: "in_progress" });
+      expect(await root()).toEqual({ progress: 50, status: "in_progress" });
+    });
+    it("atomically moves all family members, guards stale undo and rejects standalone child moves", async () => {
+      await db.query(
+        "insert into public.projects(id,name) values ($1,'Target')",
+        [targetProject],
+      );
+      const before = (
+        await db.query(
+          "select id,planned_start,planned_end,assignee_id,status,progress from public.tasks where id=$1 or parent_id=$1 order by id",
+          [familyRoot.id],
+        )
+      ).rows;
+      await db.query("select public.move_task_project($1,$2,$3)", [
+        familyRoot.id,
+        targetProject,
+        projectId,
+      ]);
+      const after = (
+        await db.query(
+          "select id,planned_start,planned_end,assignee_id,status,progress from public.tasks where id=$1 or parent_id=$1 order by id",
+          [familyRoot.id],
+        )
+      ).rows;
+      expect(after).toEqual(before);
+      expect(
+        (
+          await db.query(
+            "select distinct project_id from public.tasks where id=$1 or parent_id=$1",
+            [familyRoot.id],
+          )
+        ).rows,
+      ).toEqual([{ project_id: targetProject }]);
+      await expect(
+        db.query("select public.move_task_project($1,$2,$3)", [
+          familyRoot.id,
+          null,
+          projectId,
+        ]),
+      ).rejects.toThrow(/changed/);
+      await expect(
+        db.query("select public.move_task_project($1,$2,$3)", [
+          childA.id,
+          null,
+          targetProject,
+        ]),
+      ).rejects.toThrow(/parent/);
+      await db.query("select public.move_task_project($1,$2,$3)", [
+        familyRoot.id,
+        projectId,
+        targetProject,
+      ]);
+      await expect(
+        db.query("update public.tasks set project_id=$2 where id=$1", [
+          childA.id,
+          targetProject,
+        ]),
+      ).rejects.toThrow(/same project/);
+    });
+    it("prevents nesting, cycles, cross-account parents and unauthorized moves", async () => {
+      await expect(
+        save({
+          ...newTask(),
+          title: "grandchild",
+          parent_id: childA.id,
+          project_id: projectId,
+        }),
+      ).rejects.toThrow(/parent/);
+      await expect(
+        db.query("update public.tasks set parent_id=id where id=$1", [
+          familyRoot.id,
+        ]),
+      ).rejects.toThrow(/Reparenting/);
+      await asUser(B);
+      await expect(
+        save({
+          ...newTask(),
+          title: "foreign child",
+          parent_id: familyRoot.id,
+          project_id: projectId,
+        }),
+      ).rejects.toThrow(/parent/);
+      await expect(
+        db.query("select public.move_task_project($1,$2,$3)", [
+          familyRoot.id,
+          null,
+          projectId,
+        ]),
+      ).rejects.toThrow(/accessible/);
+      await asUser(A);
+    });
+    it("validates avatar presets and cascade-deletes family history", async () => {
+      await db.query(
+        "update public.assignees set avatar='cat',avatar_color='#24675b' where id=$1",
+        [personId],
+      );
+      await expect(
+        db.query(
+          "update public.assignees set avatar='not-an-icon' where id=$1",
+          [personId],
+        ),
+      ).rejects.toThrow();
+      await expect(
+        db.query(
+          "update public.assignees set avatar_color='javascript:bad' where id=$1",
+          [personId],
+        ),
+      ).rejects.toThrow();
+      await db.query("delete from public.tasks where id=$1", [familyRoot.id]);
+      expect(
+        (
+          await db.query(
+            "select id from public.tasks where id=$1 or parent_id=$1",
+            [familyRoot.id],
+          )
+        ).rows,
+      ).toHaveLength(0);
+      expect(
+        (
+          await db.query(
+            "select id from public.task_updates where task_id in ($1,$2,$3)",
+            [familyRoot.id, childA.id, childB.id],
+          )
+        ).rows,
       ).toHaveLength(0);
     });
   },

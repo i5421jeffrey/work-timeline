@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { drStages, drStatuses, projectCode, validateProject } from "./project";
 import type { Assignee, DRStage, DRStatus, Project } from "./types";
+import { OwnerPicker } from "./Owner";
 
 export default function ProjectEditor({
   project,
@@ -108,27 +109,16 @@ export default function ProjectEditor({
                 ))}
               </select>
             </label>
-            <label>
-              專案負責人
-              <select
-                aria-label="專案負責人"
-                value={draft.owner_assignee_id || ""}
-                onChange={(e) =>
-                  set("owner_assignee_id", e.target.value || null)
-                }
-              >
-                <option value="">未指派</option>
-                {assignees
-                  .filter(
-                    (a) => !a.archived || a.id === draft.owner_assignee_id,
-                  )
-                  .map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}
-                    </option>
-                  ))}
-              </select>
-            </label>
+            <div className="owner-field">
+              <span>OWNER</span>
+              <OwnerPicker
+                owners={assignees}
+                value={draft.owner_assignee_id}
+                disabled={busy}
+                showName
+                onChange={(id) => set("owner_assignee_id", id)}
+              />
+            </div>
             <label>
               目標日期
               <input

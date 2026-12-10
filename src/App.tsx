@@ -6,13 +6,11 @@ import {
   CircleHelp,
   Crosshair,
   FolderKanban,
-  ListFilter,
   LoaderCircle,
   LogOut,
   Minus,
   Plus,
   RefreshCw,
-  Search,
   Users,
 } from "lucide-react";
 import { format, startOfDay, addDays } from "date-fns";
@@ -20,16 +18,16 @@ import Gantt from "./Gantt";
 import { Dialog, Manager } from "./Dialogs";
 import { cloudStore, createDemoStore, supabase } from "./store";
 import { newTask } from "./time";
-import { priorities, statuses } from "./types";
-import { drStages, drStatuses, projectCode } from "./project";
+import { statuses } from "./types";
+import { drStatuses, projectCode } from "./project";
+import { normalizeProgress } from "./tasks";
 import type { Assignee, Project, Snapshot, Store, Task } from "./types";
 
 const empty: Snapshot = { projects: [], assignees: [], tasks: [], updates: [] };
-
 function Login({ onDemo }: { onDemo(): void }) {
   const [email, setEmail] = useState(""),
-    [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false),
+    [password, setPassword] = useState(""),
+    [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   return (
     <main className="login-page">
@@ -81,7 +79,7 @@ function Login({ onDemo }: { onDemo(): void }) {
               {error}
             </p>
           )}
-          <button className="primary" disabled={busy} type="submit">
+          <button className="primary" disabled={busy}>
             {busy ? "登入中…" : "登入工作空間"}
           </button>
         </form>
@@ -92,35 +90,33 @@ function Login({ onDemo }: { onDemo(): void }) {
     </main>
   );
 }
-
 export default function App() {
   const [user, setUser] = useState<string | null>(null),
-    [authReady, setAuthReady] = useState(!supabase);
-  const [demo, setDemo] = useState(!supabase);
-  const demoStore = useMemo(createDemoStore, []);
-  const store = demo ? demoStore : cloudStore;
-  const active = useRef<Store>(store);
-  const [data, setData] = useState<Snapshot>(empty);
-  const [loading, setLoading] = useState(true),
+    [authReady, setAuthReady] = useState(!supabase),
+    [demo, setDemo] = useState(!supabase);
+  const demoStore = useMemo(createDemoStore, []),
+    store = demo ? demoStore : cloudStore,
+    active = useRef<Store>(store);
+  const [data, setData] = useState<Snapshot>(empty),
+    [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  const [quickId, setQuickId] = useState<string | null>(null);
+  const [quickId, setQuickId] = useState<string | null>(null),
+    [project, setProject] = useState("");
   const [manager, setManager] = useState<"projects" | "assignees" | null>(null),
     [help, setHelp] = useState(false);
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const [query, setQuery] = useState(""),
-    [project, setProject] = useState(""),
-    [assignee, setAssignee] = useState("");
-  const [status, setStatus] = useState(""),
-    [priority, setPriority] = useState("");
-  const [stage, setStage] = useState(""),
-    [health, setHealth] = useState("");
-  const [sort, setSort] = useState("planned_start");
   const [scale, setScale] = useState<"day" | "week" | "month">("week"),
     [zoom, setZoom] = useState(1);
   const [following, setFollowing] = useState(true),
     [todayToken, setTodayToken] = useState(0),
     [now, setNow] = useState(new Date());
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [undo, setUndo] = useState<{
+    id: string;
+    from: string | null;
+    to: string | null;
+    title: string;
+  } | null>(null);
   const mutationLock = useRef(false),
     requestId = useRef(0);
   useEffect(() => {
@@ -145,8 +141,8 @@ export default function App() {
     };
   }, []);
   useEffect(() => {
-    const tick = () => setNow(new Date());
-    const timer = window.setInterval(tick, 30_000);
+    const tick = () => setNow(new Date()),
+      timer = window.setInterval(tick, 30_000);
     document.addEventListener("visibilitychange", tick);
     window.addEventListener("focus", tick);
     return () => {
@@ -158,7 +154,8 @@ export default function App() {
   const refresh = useCallback(async () => {
     const id = ++requestId.current,
       next = await store.load();
-    if (active.current === store && id === requestId.current) setData(next);
+    if (active.current === store && id === requestId.current)
+      setData({ ...next, tasks: normalizeProgress(next.tasks) });
   }, [store]);
   useEffect(() => {
     active.current = store;
@@ -167,6 +164,7 @@ export default function App() {
     setQuickId(null);
     setManager(null);
     setError("");
+    setUndo(null);
     if (!demo && !user) {
       setLoading(false);
       return;
@@ -207,98 +205,80 @@ export default function App() {
       setBusy(false);
     }
   }
-  const visible = useMemo(() => {
-    const rank = { urgent: 0, high: 1, medium: 2, low: 3 };
-    return data.tasks
-      .filter((t) => {
-        if (t.id === quickId) return true;
-        const p = data.projects.find((p) => p.id === t.project_id);
-        return (
-          (!query ||
-            `${t.title} ${t.description} ${t.latest_update} ${t.notes}`
-              .toLowerCase()
-              .includes(query.toLowerCase())) &&
-          (!project || t.project_id === project) &&
-          (!assignee || t.assignee_id === assignee) &&
-          (!status || t.status === status) &&
-          (!priority || t.priority === priority) &&
-          (!stage || p?.dr_stage === +stage) &&
-          (!health || p?.dr_status === +health)
-        );
-      })
-      .sort((a, b) => {
-        if (sort === "priority") return rank[a.priority] - rank[b.priority];
-        if (sort === "project")
-          return (
-            data.projects.find((p) => p.id === a.project_id)?.name || ""
-          ).localeCompare(
-            data.projects.find((p) => p.id === b.project_id)?.name || "",
-          );
-        if (sort === "assignee")
-          return (
-            data.assignees.find((p) => p.id === a.assignee_id)?.name || ""
-          ).localeCompare(
-            data.assignees.find((p) => p.id === b.assignee_id)?.name || "",
-          );
-        if (sort === "status")
-          return (
-            Object.keys(statuses).indexOf(a.status) -
-            Object.keys(statuses).indexOf(b.status)
-          );
-        return (
-          Date.parse(a[sort as "planned_start" | "planned_end"]) -
-          Date.parse(b[sort as "planned_start" | "planned_end"])
-        );
-      });
-  }, [
-    data,
-    query,
-    project,
-    assignee,
-    status,
-    priority,
-    stage,
-    health,
-    sort,
-    quickId,
-  ]);
-  async function addTask() {
-    const start = startOfDay(new Date());
-    const task = {
-      ...newTask(),
-      title: "新工作",
-      project_id: project || null,
-      assignee_id:
-        assignee ||
-        data.assignees.find((a) => a.kind === "self" && !a.archived)?.id ||
-        null,
-      planned_start: start.toISOString(),
-      planned_end: addDays(start, 1).toISOString(),
-    };
+  const visible = useMemo(
+    () =>
+      data.tasks
+        .filter(
+          (t) =>
+            !project ||
+            (project === "__none__"
+              ? t.project_id === null
+              : t.project_id === project),
+        )
+        .sort(
+          (a, b) =>
+            a.planned_start.localeCompare(b.planned_start) ||
+            a.id.localeCompare(b.id),
+        ),
+    [data.tasks, project],
+  );
+  async function addTask(parent?: Task): Promise<Task | null> {
+    const start = startOfDay(new Date()),
+      task = {
+        ...newTask(),
+        title: parent ? "新子任務" : "新工作",
+        parent_id: parent?.id || null,
+        project_id: parent
+          ? parent.project_id
+          : project && project !== "__none__"
+            ? project
+            : null,
+        assignee_id:
+          parent?.assignee_id ||
+          data.assignees.find((a) => a.kind === "self" && !a.archived)?.id ||
+          null,
+        planned_start: start.toISOString(),
+        planned_end: addDays(start, 1).toISOString(),
+      };
     try {
       await mutate(() => store.saveTask(task));
       setData((d) =>
         d.tasks.some((t) => t.id === task.id)
           ? d
-          : { ...d, tasks: [...d.tasks, task] },
+          : { ...d, tasks: normalizeProgress([...d.tasks, task]) },
       );
-      setQuery("");
-      setStatus("");
-      setPriority("");
-      setStage("");
-      setHealth("");
       setQuickId(task.id);
       setFollowing(true);
       setTodayToken((t) => t + 1);
+      return task;
     } catch {
-      /* error stays visible */
+      return null;
+    }
+  }
+  async function moveTask(id: string, target: string | null) {
+    const task = data.tasks.find((t) => t.id === id);
+    if (!task || task.parent_id)
+      throw new Error("請拖曳主工作，子任務會一起移動");
+    if (task.project_id === target) return;
+    await mutate(() => store.moveTaskProject(id, target, task.project_id));
+    setUndo({ id, from: task.project_id, to: target, title: task.title });
+    setProject(target || "__none__");
+  }
+  async function undoMove() {
+    if (!undo) return;
+    try {
+      await mutate(() => store.moveTaskProject(undo.id, undo.from, undo.to));
+      setProject(undo.from || "__none__");
+      setUndo(null);
+    } catch {
+      /* keep retry */
     }
   }
   function exportData() {
     const blob = new Blob(
       [
         JSON.stringify(
-          { version: 2, exported_at: new Date().toISOString(), ...data },
+          { version: 3, exported_at: new Date().toISOString(), ...data },
           null,
           2,
         ),
@@ -312,14 +292,47 @@ export default function App() {
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  const filterCount = [
-    project,
-    assignee,
-    status,
-    priority,
-    stage,
-    health,
-  ].filter(Boolean).length;
+  function projectButtons() {
+    return (
+      <>
+        <button
+          className={`nav-button project-nav ${project === "__none__" ? "selected" : ""} ${dropTarget === "__none__" ? "drop-target" : ""}`}
+          data-project-drop="__none__"
+          aria-label="專案 未分類"
+          onClick={() => setProject(project === "__none__" ? "" : "__none__")}
+        >
+          未分類
+        </button>
+        {data.projects
+          .filter((p) => !p.archived)
+          .map((p) => (
+            <button
+              key={p.id}
+              className={`nav-button project-nav ${project === p.id ? "selected" : ""} ${dropTarget === p.id ? "drop-target" : ""}`}
+              data-project-drop={p.id}
+              aria-label={`專案 ${p.name}`}
+              onClick={() => setProject(project === p.id ? "" : p.id)}
+            >
+              <i className="project-square" style={{ background: p.color }} />
+              {p.name}
+              <span
+                style={{
+                  color: p.dr_status
+                    ? drStatuses[p.dr_status].color
+                    : undefined,
+                }}
+                title={
+                  p.dr_status ? drStatuses[p.dr_status].label : "DR 未設定"
+                }
+              >
+                {p.dr_status ? drStatuses[p.dr_status].symbol : ""}{" "}
+                {projectCode(p)}
+              </span>
+            </button>
+          ))}
+      </>
+    );
+  }
   if (!authReady)
     return (
       <div className="loading-screen">
@@ -337,15 +350,9 @@ export default function App() {
           </div>
           <span>Work Timeline</span>
         </a>
-        <button
-          className="nav-button active"
-          onClick={() => {
-            setProject("");
-            setStatus("");
-          }}
-        >
+        <button className="nav-button active" onClick={() => setProject("")}>
           <CalendarDays size={16} />
-          時間軸<span>{data.tasks.length}</span>
+          全部工作<span>{data.tasks.filter((t) => !t.parent_id).length}</span>
         </button>
         <button className="nav-button" onClick={() => setManager("projects")}>
           <FolderKanban size={16} />
@@ -353,7 +360,7 @@ export default function App() {
         </button>
         <button className="nav-button" onClick={() => setManager("assignees")}>
           <Users size={16} />
-          負責人管理
+          OWNER 管理
         </button>
         <div className="sidebar-section">
           <div className="workspace-label">
@@ -366,31 +373,7 @@ export default function App() {
               <Plus size={13} />
             </button>
           </div>
-          {data.projects
-            .filter((p) => !p.archived)
-            .map((p) => (
-              <button
-                key={p.id}
-                className={`nav-button project-nav ${project === p.id ? "selected" : ""}`}
-                onClick={() => setProject(project === p.id ? "" : p.id)}
-              >
-                <i className="project-square" style={{ background: p.color }} />
-                {p.name}
-                <span
-                  style={{
-                    color: p.dr_status
-                      ? drStatuses[p.dr_status].color
-                      : undefined,
-                  }}
-                  title={
-                    p.dr_status ? drStatuses[p.dr_status].label : "DR 未設定"
-                  }
-                >
-                  {p.dr_status ? drStatuses[p.dr_status].symbol : ""}{" "}
-                  {projectCode(p)}
-                </span>
-              </button>
-            ))}
+          {projectButtons()}
         </div>
         <div className="sidebar-bottom">
           <button className="nav-button" onClick={() => setHelp(true)}>
@@ -429,7 +412,7 @@ export default function App() {
           {demo && (
             <button
               className="demo-indicator"
-              title="示範資料不會儲存，重新整理後重置。點擊查看 Supabase 設定。"
+              title="示範資料不會儲存，重新整理後重置。"
               onClick={() => setHelp(true)}
             >
               示範 · 重整重置
@@ -445,7 +428,7 @@ export default function App() {
           </button>
           <button
             className="icon-button mobile-manage"
-            aria-label="負責人管理"
+            aria-label="OWNER 管理"
             onClick={() => setManager("assignees")}
           >
             <Users size={15} />
@@ -466,37 +449,16 @@ export default function App() {
             新增工作
           </button>
         </header>
-        <div className="compact-toolbar">
-          <div className="search-field">
-            <Search size={14} />
-            <input
-              aria-label="搜尋工作"
-              placeholder="搜尋…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </div>
-          <button
-            className={`filter-toggle ${filterCount ? "selected" : ""}`}
-            aria-expanded={filtersOpen}
-            aria-controls="timeline-filters"
-            onClick={() => setFiltersOpen(!filtersOpen)}
-          >
-            <ListFilter size={14} />
-            篩選{filterCount ? ` ${filterCount}` : ""}
-          </button>
-          <select
-            aria-label="排序方式"
-            value={sort}
-            onChange={(e) => setSort(e.target.value)}
-          >
-            <option value="planned_start">開始 ↑</option>
-            <option value="planned_end">期限 ↑</option>
-            <option value="priority">優先級 ↑</option>
-            <option value="project">專案 ↑</option>
-            <option value="assignee">負責人 ↑</option>
-            <option value="status">工作狀態 ↑</option>
-          </select>
+        <nav className="mobile-projects" aria-label="手機專案切換與拖放">
+          <button onClick={() => setProject("")}>全部</button>
+          {projectButtons()}
+        </nav>
+        <div className="compact-toolbar chart-only-toolbar">
+          <span className="current-project">
+            {project
+              ? data.projects.find((p) => p.id === project)?.name || "未分類"
+              : "全部專案"}
+          </span>
           <div className="spacer" />
           <div className="timeline-controls">
             <div className="segmented">
@@ -537,7 +499,7 @@ export default function App() {
               }}
             >
               <Crosshair size={14} />
-              <span>今天</span>
+              今天
             </button>
             <button
               className="icon-button"
@@ -554,100 +516,21 @@ export default function App() {
             </button>
           </div>
         </div>
-        {filtersOpen && (
-          <div className="compact-filters" id="timeline-filters">
-            <select
-              aria-label="篩選專案"
-              value={project}
-              onChange={(e) => setProject(e.target.value)}
-            >
-              <option value="">所有專案</option>
-              {data.projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="篩選負責人"
-              value={assignee}
-              onChange={(e) => setAssignee(e.target.value)}
-            >
-              <option value="">負責人</option>
-              {data.assignees.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="篩選狀態"
-              value={status}
-              onChange={(e) => setStatus(e.target.value)}
-            >
-              <option value="">工作狀態</option>
-              {Object.entries(statuses).map(([s, v]) => (
-                <option key={s} value={s}>
-                  {v.label}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="篩選優先級"
-              value={priority}
-              onChange={(e) => setPriority(e.target.value)}
-            >
-              <option value="">優先級</option>
-              {Object.entries(priorities).map(([s, v]) => (
-                <option key={s} value={s}>
-                  {v}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="篩選 DR 階段"
-              value={stage}
-              onChange={(e) => setStage(e.target.value)}
-            >
-              <option value="">DR 階段</option>
-              {Object.entries(drStages).map(([s, label]) => (
-                <option key={s} value={s}>
-                  DR{s} {label}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="篩選專案健康"
-              value={health}
-              onChange={(e) => setHealth(e.target.value)}
-            >
-              <option value="">專案健康</option>
-              {Object.entries(drStatuses).map(([s, v]) => (
-                <option key={s} value={s}>
-                  {v.symbol} {v.label}
-                </option>
-              ))}
-            </select>
-            <button
-              className="text-button"
-              onClick={() => {
-                setQuery("");
-                setProject("");
-                setAssignee("");
-                setStatus("");
-                setPriority("");
-                setStage("");
-                setHealth("");
-              }}
-            >
-              清除
-            </button>
-          </div>
-        )}
         {error && (
           <div role="alert" className="error error-banner">
             {error}
             <button onClick={() => setError("")}>關閉</button>
+          </div>
+        )}
+        {undo && (
+          <div className="undo-banner" role="status">
+            已移動「{undo.title}」及子任務
+            <button disabled={busy} onClick={() => void undoMove()}>
+              復原
+            </button>
+            <button className="text-button" onClick={() => setUndo(null)}>
+              關閉
+            </button>
           </div>
         )}
         <div className="timeline-wrap">
@@ -668,17 +551,18 @@ export default function App() {
               busy={busy}
               quickId={quickId}
               onQuickDone={() => setQuickId(null)}
-              onSave={(task, update) =>
-                mutate(() => store.saveTask(task, update))
-              }
+              onAddSubtask={addTask}
+              onSave={(task) => mutate(() => store.saveTask(task))}
               onDelete={(task) => mutate(() => store.deleteTask(task.id))}
               onSaveProject={(p) => mutate(() => store.saveProject(p))}
+              onMoveProject={moveTask}
+              onDragTarget={setDropTarget}
               onReschedule={async (task) => {
                 try {
                   await mutate(() =>
                     store.saveTask(
                       task,
-                      `調整排程：${format(new Date(task.planned_start), "MM/dd HH:mm")} → ${format(new Date(task.planned_end), "MM/dd HH:mm")}`,
+                      `調整排程：${format(new Date(task.planned_start), "MM/dd")} → ${format(new Date(task.planned_end), "MM/dd")}`,
                     ),
                   );
                 } catch {
@@ -720,35 +604,40 @@ export default function App() {
       {help && (
         <Dialog title="使用說明" onClose={() => setHelp(false)}>
           <div className="help-content">
-            <h3>新增與編輯</h3>
+            <h3>階層式甘特圖</h3>
             <p>
-              新增工作會直接插入今天的圖表，輸入名稱後按
-              Enter。拖曳長條改期、拖曳兩端改起訖；點左側鉛筆，在原列編輯資訊。點專案
-              DR 編碼可在左側編輯專案狀態。手機可用左側列表輸入精確日期。
+              點箭頭展開子任務，按「新增子任務」直接插入長條。每列可獨立設定
+              OWNER 與工作狀態；名稱、內容、狀態、優先級可用鉛筆原地編輯。
             </p>
-            <h3>專案階段與健康狀態</h3>
+            <h3>排程與進度</h3>
             <p>
-              依《DR1-DR7_專案階段與狀態編碼定義.pdf》第 2～5 頁：DR1～DR7
-              表示生命週期階段；◎ 順利、○ 執行中／待成果、△ 方案待決、×
-              無解法／無方向。DR4-3 是 DR4 加健康狀態 3，不是子階段。DR
-              推進需確認
-              Gate；健康變差不使階段倒退。工作完成百分比不會自動改變專案 DR。
+              開始與 DUE DATE
+              只用長條及兩端拖曳調整。手機請拖曳端點；鍵盤聚焦端點可用左右鍵調整。主工作排程不會連動子任務。無子任務時：完成為
+              100%，其他為
+              0%；有子任務時自動平均。全數完成會提示結案，不自動完成主工作。
             </p>
-            <h3>時間與儲存</h3>
+            <h3>跨專案移動</h3>
             <p>
-              紅線代表今天
-              00:00，跨日移動時間軸、不改工作日期。手動瀏覽後按「今天」恢復置中。日期依裝置時區顯示。
+              拖曳主工作左側把手至專案，子任務一起移動並保留日期、OWNER
+              與狀態。成功後可復原。子任務不單獨跨專案移動；手機可拖到上方專案列。
+            </p>
+            <h3>日期與 DR</h3>
+            <p>
+              週次採 ISO 週一制，跨年顯示 ISO
+              週年份。六日與平日樣式相同。紅線代表今天 00:00。DR
+              定義依《DR1-DR7_專案階段與狀態編碼定義.pdf》第 2～5
+              頁，與工作狀態及完成率分開管理。
             </p>
             <p>
               {demo
-                ? "目前為示範模式：資料只存在記憶體，重新整理後重置，不會上傳雲端。"
-                : "真實資料儲存於你的 Supabase 帳號工作空間。"}
+                ? "目前為示範模式：重新整理即重置，不會上傳雲端。"
+                : "資料儲存於你的 Supabase 個人工作空間。"}
             </p>
             {!supabase && (
               <p>
-                尚未設定 Supabase，請依 Repository README 執行所有
-                migration、建立帳號並設定 GitHub Actions
-                的公開連線變數。禁止使用 service_role 或 secret key。
+                尚未設定 Supabase。請依 README 執行所有
+                migration、建立帳號並設定公開連線變數；勿使用 service_role 或
+                secret key。
               </p>
             )}
             <button onClick={exportData}>
