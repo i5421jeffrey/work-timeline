@@ -6,12 +6,28 @@ import {
   isOverdue,
   newTask,
   shiftDate,
+  rescheduleTask,
   timelineStart,
   validateTask,
 } from "./time";
 import { createDemoStore } from "./store";
 
 describe("task rules", () => {
+  it("lets desktop DUE DATE cross the start while carrying the original duration", () => {
+    const task = {
+      ...newTask(),
+      title: "子任務",
+      planned_start: "2026-12-11T00:00:00Z",
+      planned_end: "2026-12-12T00:00:00Z",
+    };
+    const changed = rescheduleTask(task, "end", -2, true);
+    expect(changed.planned_start).toBe("2026-12-09T00:00:00.000Z");
+    expect(changed.planned_end).toBe("2026-12-10T00:00:00.000Z");
+    expect(validateTask(changed)).toBeNull();
+    expect(task.planned_start).toBe("2026-12-11T00:00:00Z");
+    expect(rescheduleTask(task, "end", -2)).toBe(task);
+    expect(rescheduleTask(task, "start", 2, true)).toBe(task);
+  });
   it("rejects missing title, inverted schedules, invalid actual dates and invalid effort", () => {
     const task = { ...newTask(), title: "測試" };
     expect(validateTask(task)).toBeNull();

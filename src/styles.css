@@ -2176,9 +2176,41 @@ h1 {
   display: none;
 }
 
-/* Desktop UI iteration: outlined parents and connected, line-only subtasks.
-   The 30px interaction areas and original DUE DATE handles stay unchanged. */
+/* Desktop UI iteration: compact rows without a background grid. */
 @media (min-width: 701px) {
+  .hierarchical-gantt .grid-day {
+    display: none;
+  }
+  .hierarchical-gantt .task-row {
+    border-bottom: 0;
+  }
+  .hierarchical-gantt .date-cell {
+    border-right: 0;
+  }
+  .hierarchical-gantt .task-left > .task-label {
+    height: var(--row-height);
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+  .hierarchical-gantt .is-subtask .task-left > .task-label {
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+  .hierarchical-gantt .is-subtask .task-copy small {
+    display: none;
+  }
+  .hierarchical-gantt .is-subtask .owner-avatar {
+    width: 20px;
+    height: 20px;
+  }
+  .hierarchical-gantt .is-subtask .owner-avatar svg {
+    width: 12px;
+    height: 12px;
+  }
+  .hierarchical-gantt .add-subtask {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
   .hierarchical-gantt .task-bar,
   .hierarchical-gantt .task-bar:hover,
   .hierarchical-gantt .task-bar.overdue {
@@ -2188,6 +2220,8 @@ h1 {
     color: #dedede;
     box-shadow: none;
     filter: none;
+    top: 8px;
+    height: 24px;
   }
   .hierarchical-gantt .task-bar .bar-fill {
     top: auto;
@@ -2200,13 +2234,14 @@ h1 {
   .hierarchical-gantt .is-subtask .task-bar.overdue {
     border: 0;
     overflow: visible;
+    top: 2px;
   }
   .hierarchical-gantt .is-subtask .task-bar::before {
     content: "";
     position: absolute;
     left: 0;
     right: 0;
-    top: 14px;
+    top: 11px;
     height: 1px;
     background: #777;
     pointer-events: none;
@@ -2215,7 +2250,7 @@ h1 {
     content: "";
     position: absolute;
     left: 0;
-    top: 13px;
+    top: 10px;
     width: 3px;
     height: 3px;
     border-radius: 50%;
@@ -2223,7 +2258,7 @@ h1 {
     pointer-events: none;
   }
   .hierarchical-gantt .is-subtask .task-bar .bar-fill {
-    top: 14px;
+    top: 11px;
     bottom: auto;
     height: 2px;
     background: var(--status);
@@ -2232,7 +2267,7 @@ h1 {
     display: none;
   }
   .hierarchical-gantt .due-endpoint {
-    top: 11px;
+    top: 9px;
     bottom: auto;
     right: 0;
     width: 5px;
@@ -2243,7 +2278,7 @@ h1 {
     pointer-events: none;
   }
   .hierarchical-gantt .is-subtask .due-endpoint {
-    top: 12px;
+    top: 9px;
     right: -2px;
   }
   .hierarchical-gantt .task-bar.overdue .bar-text svg {
@@ -2262,7 +2297,7 @@ h1 {
     z-index: 2;
   }
   .schedule-branch {
-    top: 29px;
+    top: 13px;
     border-top: 1px solid #666;
     z-index: 2;
   }
@@ -2270,13 +2305,13 @@ h1 {
     z-index: 5;
   }
   .parent-overrun {
-    top: 15px;
-    height: 30px;
+    top: 8px;
+    height: 24px;
     border: 1px dashed #ff6369;
     border-left: 0;
   }
   .child-overrun {
-    top: 29px;
+    top: 13px;
     height: 0;
     border-top: 1px dashed #ff6369;
   }

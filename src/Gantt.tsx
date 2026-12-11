@@ -37,7 +37,7 @@ import {
   DAYS,
   isOverdue,
   ROW_HEIGHT,
-  shiftDate,
+  rescheduleTask,
   timelineStart,
 } from "./time";
 
@@ -119,10 +119,29 @@ export default function Gantt(props: Props) {
     width: 1000,
     height: 600,
     left: 380,
+    desktop: matchMedia("(min-width: 701px)").matches,
   });
+  const layout = useMemo(() => {
+    let top = 0;
+    return rows.map((row) => {
+      const height = dimensions.desktop
+        ? row.kind === "add" || row.task.parent_id
+          ? 28
+          : 40
+        : ROW_HEIGHT;
+      const position = { top, height };
+      top += height;
+      return position;
+    });
+  }, [rows, dimensions.desktop]);
   const [scrollX, setScrollX] = useState(0),
     [scrollY, setScrollY] = useState(0);
-  type Drag = { id: string; mode: string; origin: number; days: number };
+  type Drag = {
+    id: string;
+    mode: "move" | "start" | "end";
+    origin: number;
+    days: number;
+  };
   const [drag, setDrag] = useState<Drag | null>(null),
     dragRef = useRef<Drag | null>(null),
     moved = useRef(false);
@@ -156,7 +175,7 @@ export default function Gantt(props: Props) {
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroll.current,
-    estimateSize: () => ROW_HEIGHT,
+    estimateSize: (index) => layout[index].height,
     getItemKey: (index) =>
       rows[index].kind === "task"
         ? rows[index].task.id
@@ -176,6 +195,9 @@ export default function Gantt(props: Props) {
     scrollPaddingStart: HEADER,
   });
   useLayoutEffect(() => {
+    virtualizer.measure();
+  }, [layout, virtualizer]);
+  useLayoutEffect(() => {
     const id = quickId || editingId;
     if (!id) return;
     const index = rows.findIndex((r) => r.kind === "task" && r.task.id === id);
@@ -187,6 +209,7 @@ export default function Gantt(props: Props) {
         setDimensions({
           width: node.clientWidth,
           height: node.clientHeight,
+          desktop: matchMedia("(min-width: 701px)").matches,
           left:
             parseFloat(
               getComputedStyle(node).getPropertyValue("--task-list-width"),
@@ -242,7 +265,7 @@ export default function Gantt(props: Props) {
     date = addDays(date, 7)
   )
     weeks.push(date);
-  function begin(event: PointerEvent, task: Task, mode: string) {
+  function begin(event: PointerEvent, task: Task, mode: Drag["mode"]) {
     if (busy) return;
     if (event.pointerType === "touch" && mode === "move") {
       touchStart.current = { x: event.clientX, y: event.clientY };
@@ -279,12 +302,7 @@ export default function Gantt(props: Props) {
   }
   function preview(task: Task, current = drag) {
     if (!current || current.id !== task.id) return task;
-    const result = { ...task };
-    if (current.mode !== "end")
-      result.planned_start = shiftDate(task.planned_start, current.days);
-    if (current.mode !== "start")
-      result.planned_end = shiftDate(task.planned_end, current.days);
-    return result.planned_end >= result.planned_start ? result : task;
+    return rescheduleTask(task, current.mode, current.days, dimensions.desktop);
   }
   function end(event: PointerEvent, task: Task) {
     if (touchStart.current && !dragRef.current) {
@@ -430,8 +448,12 @@ export default function Gantt(props: Props) {
                     dimensions.left +
                     dateToX(preview(row.task).planned_start, start, dayWidth) +
                     12,
-                  top: index * ROW_HEIGHT + 45,
-                  height: count * ROW_HEIGHT - 15,
+                  top: layout[index].top + (dimensions.desktop ? 32 : 45),
+                  height:
+                    layout[index + count].top +
+                    (dimensions.desktop ? 13 : 29) -
+                    layout[index].top -
+                    (dimensions.desktop ? 32 : 45),
                 }}
               />
             );
@@ -486,7 +508,7 @@ export default function Gantt(props: Props) {
               progress = taskProgress(task, data.tasks),
               isChild = !!task.parent_id;
             const rowY = item.start - scrollY,
-              spaceBelow = dimensions.height - rowY - ROW_HEIGHT,
+              spaceBelow = dimensions.height - rowY - item.size,
               spaceAbove = rowY - HEADER,
               above = spaceBelow < 240 && spaceAbove > spaceBelow;
             const panelHeight = Math.max(
@@ -509,10 +531,13 @@ export default function Gantt(props: Props) {
                 key={task.id}
                 data-task-id={task.id}
                 data-parent-id={task.parent_id || ""}
-                style={{
-                  height: item.size,
-                  transform: `translateY(${item.start - HEADER}px)`,
-                }}
+                style={
+                  {
+                    height: item.size,
+                    transform: `translateY(${item.start - HEADER}px)`,
+                    "--row-height": `${item.size}px`,
+                  } as React.CSSProperties
+                }
               >
                 <div
                   className={`fixed-label task-left ${editingId === task.id ? "is-editing" : ""}`}
@@ -661,7 +686,8 @@ export default function Gantt(props: Props) {
                       className="inline-panel"
                       style={{
                         height: panelHeight,
-                        ...(above ? { top: "auto", bottom: ROW_HEIGHT } : {}),
+                        top: above ? "auto" : item.size,
+                        ...(above ? { bottom: item.size } : {}),
                       }}
                     >
                       <div className="inline-tabs">
@@ -791,17 +817,13 @@ export default function Gantt(props: Props) {
                           return;
                         e.preventDefault();
                         if (busy) return;
-                        const field =
-                            mode === "start" ? "planned_start" : "planned_end",
-                          changed = {
-                            ...task,
-                            [field]: shiftDate(
-                              task[field],
-                              e.key === "ArrowLeft" ? -1 : 1,
-                            ),
-                          };
-                        if (changed.planned_end >= changed.planned_start)
-                          void onReschedule(changed);
+                        const changed = rescheduleTask(
+                          task,
+                          mode,
+                          e.key === "ArrowLeft" ? -1 : 1,
+                          dimensions.desktop,
+                        );
+                        if (changed !== task) void onReschedule(changed);
                       }}
                     />
                   ))}

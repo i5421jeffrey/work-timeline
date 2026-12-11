@@ -26,14 +26,70 @@ test("outlined parents connect to thin child lines without reducing hit areas", 
   await expect(child.locator(".bar-text")).toHaveCSS("display", "none");
   await expect(page.locator(".schedule-trunk")).toHaveCount(1);
   await expect(page.locator(".schedule-branch")).toHaveCount(6);
-  expect((await child.boundingBox())!.height).toBe(30);
+  expect((await child.boundingBox())!.height).toBe(24);
   expect(
     (await child.locator(".resize-handle.end").boundingBox())!.height,
-  ).toBe(30);
+  ).toBe(24);
+  expect((await row(page, "編寫腳本").boundingBox())!.height).toBe(40);
+  expect((await row(page, "錄製畫面").boundingBox())!.height).toBe(28);
+  await expect(row(page, "錄製畫面").locator(".task-label")).toHaveCSS(
+    "height",
+    "28px",
+  );
+  await expect(page.locator(".grid-day").first()).toHaveCSS("display", "none");
+  await expect(row(page, "錄製畫面")).toHaveCSS("border-bottom-width", "0px");
   await page
     .getByRole("button", { name: "收合子任務 編寫腳本", exact: true })
     .click();
   await expect(page.locator(".schedule-trunk,.schedule-branch")).toHaveCount(0);
+});
+
+test("subtask DUE DATE can be dragged before today and before its former start", async ({
+  page,
+}) => {
+  const parentDue = await row(page, "編寫腳本")
+    .locator("time")
+    .getAttribute("datetime");
+  const siblingDue = await row(page, "確認參數")
+    .locator("time")
+    .getAttribute("datetime");
+  await page
+    .getByRole("button", { name: "新增子任務 編寫腳本", exact: true })
+    .click();
+  await page.getByLabel("工作名稱", { exact: true }).fill("過去期限測試");
+  await page.getByLabel("工作名稱", { exact: true }).press("Enter");
+  await expect(page.locator(".quick-title")).toHaveCount(0);
+  const child = row(page, "過去期限測試"),
+    end = child.locator(".resize-handle.end");
+  const oldEnd = Date.parse(
+    (await child.locator("time").getAttribute("datetime"))!,
+  );
+  const box = (await end.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 - 128, box.y + box.height / 2, {
+    steps: 10,
+  });
+  await page.mouse.up();
+  await expect
+    .poll(async () =>
+      Date.parse((await child.locator("time").getAttribute("datetime"))!),
+    )
+    .toBe(oldEnd - 2 * 86400000);
+  await expect(child.locator(".resize-handle.start")).toHaveAttribute(
+    "aria-valuetext",
+    "2026-12-09",
+  );
+  await expect(child.locator(".child-overrun")).toBeVisible();
+  await expect(row(page, "編寫腳本").locator("time")).toHaveAttribute(
+    "datetime",
+    parentDue!,
+  );
+  await expect(row(page, "確認參數").locator("time")).toHaveAttribute(
+    "datetime",
+    siblingDue!,
+  );
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
 test("red dashed overruns end at today without changing the original DUE DATE", async ({

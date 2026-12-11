@@ -24,6 +24,23 @@ export function dateToX(value: Date | string, start: Date, dayWidth: number) {
 export function shiftDate(value: string, days: number) {
   return addDays(new Date(value), days).toISOString();
 }
+export function rescheduleTask(
+  task: Task,
+  mode: "move" | "start" | "end",
+  days: number,
+  carryStart = false,
+): Task {
+  const result = { ...task };
+  if (mode !== "end")
+    result.planned_start = shiftDate(task.planned_start, days);
+  if (mode !== "start") result.planned_end = shiftDate(task.planned_end, days);
+  if (Date.parse(result.planned_end) < Date.parse(result.planned_start)) {
+    if (mode !== "end" || !carryStart) return task;
+    // Crossing the original start carries the whole original period backwards.
+    result.planned_start = shiftDate(task.planned_start, days);
+  }
+  return result;
+}
 export function isOverdue(task: Task, now: Date) {
   return (
     task.status !== "completed" &&
