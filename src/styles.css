@@ -2298,7 +2298,7 @@ h1 {
   }
   .schedule-branch {
     top: 13px;
-    border-top: 1px solid #666;
+    border-top: 1px dashed #666;
     z-index: 2;
   }
   .schedule-overrun {

@@ -26,6 +26,14 @@ test("outlined parents connect to thin child lines without reducing hit areas", 
   await expect(child.locator(".bar-text")).toHaveCSS("display", "none");
   await expect(page.locator(".schedule-trunk")).toHaveCount(1);
   await expect(page.locator(".schedule-branch")).toHaveCount(6);
+  await expect(page.locator(".schedule-branch").first()).toHaveCSS(
+    "border-top-style",
+    "dashed",
+  );
+  await expect(page.locator(".schedule-trunk")).toHaveCSS(
+    "border-left-style",
+    "solid",
+  );
   expect((await child.boundingBox())!.height).toBe(24);
   expect(
     (await child.locator(".resize-handle.end").boundingBox())!.height,
