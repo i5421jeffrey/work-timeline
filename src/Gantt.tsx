@@ -410,6 +410,32 @@ export default function Gantt(props: Props) {
               style={{ left: dimensions.left + i * dayWidth, width: dayWidth }}
             />
           ))}
+          {rows.map((row, index) => {
+            if (
+              row.kind !== "task" ||
+              row.task.parent_id ||
+              !expanded.has(row.task.id)
+            )
+              return null;
+            const count = childrenOf(tasks, row.task.id).length;
+            if (!count) return null;
+            return (
+              <div
+                key={`trunk-${row.task.id}`}
+                className="schedule-trunk"
+                data-root-id={row.task.id}
+                aria-hidden="true"
+                style={{
+                  left:
+                    dimensions.left +
+                    dateToX(preview(row.task).planned_start, start, dayWidth) +
+                    12,
+                  top: index * ROW_HEIGHT + 45,
+                  height: count * ROW_HEIGHT - 15,
+                }}
+              />
+            );
+          })}
           <div
             className="today-line"
             style={{ left: dimensions.left + todayX }}
@@ -467,6 +493,16 @@ export default function Gantt(props: Props) {
               120,
               Math.min(480, (above ? spaceAbove : spaceBelow) - 2),
             );
+            const parent = isChild
+              ? data.tasks.find((t) => t.id === task.parent_id)
+              : null;
+            const parentAnchor = parent
+              ? dateToX(preview(parent).planned_start, start, dayWidth) + 12
+              : x;
+            // Visual overrun only: the original dates and resize targets never move.
+            const overrunWidth = isOverdue(shown, now)
+              ? Math.max(0, todayX - endX)
+              : 0;
             return (
               <div
                 className={`task-row ${isChild ? "is-subtask" : ""} ${editingId === task.id ? "is-editing" : ""}`}
@@ -673,6 +709,16 @@ export default function Gantt(props: Props) {
                     </div>
                   )}
                 </div>
+                {isChild && parent && (
+                  <div
+                    className="schedule-branch"
+                    aria-hidden="true"
+                    style={{
+                      left: dimensions.left + Math.min(parentAnchor, x),
+                      width: Math.abs(x - parentAnchor),
+                    }}
+                  />
+                )}
                 <div
                   role="group"
                   className={`task-bar ${children.length ? "parent-bar" : ""} ${isOverdue(shown, now) ? "overdue" : ""} ${drag?.id === task.id ? "dragging" : ""}`}
@@ -760,6 +806,17 @@ export default function Gantt(props: Props) {
                     />
                   ))}
                 </div>
+                {overrunWidth > 0 && (
+                  <div
+                    className={`schedule-overrun ${isChild ? "child-overrun" : "parent-overrun"}`}
+                    role="img"
+                    aria-label={`${task.title} 逾期：原 DUE DATE ${format(new Date(shown.planned_end), "yyyy-MM-dd")} 至今天`}
+                    style={{
+                      left: dimensions.left + endX,
+                      width: overrunWidth,
+                    }}
+                  />
+                )}
               </div>
             );
           })}
