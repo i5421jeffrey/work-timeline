@@ -333,7 +333,8 @@ export default function Gantt(props: Props) {
       result.planned_end !== task.planned_end
     )
       void onReschedule(result);
-    else if (!moved.current && current.mode === "move") onSelect(task);
+    else if (!dimensions.desktop && !moved.current && current.mode === "move")
+      onSelect(task);
   }
   return (
     <div
@@ -892,6 +893,11 @@ export default function Gantt(props: Props) {
                       } as React.CSSProperties
                     }
                     onPointerDown={(e) => begin(e, task, "move")}
+                    onClick={(e) => {
+                      if ((e.target as Element).closest(".resize-handle"))
+                        return;
+                      if (e.detail === 0 || !moved.current) onSelect(task);
+                    }}
                     onPointerMove={move}
                     onPointerUp={(e) => end(e, task)}
                     onPointerCancel={() => {
@@ -903,9 +909,6 @@ export default function Gantt(props: Props) {
                     <button
                       className="bar-open"
                       aria-label={`編輯甘特 ${task.title}`}
-                      onClick={(e) => {
-                        if (e.detail === 0) onSelect(task);
-                      }}
                     >
                       <span
                         className="bar-fill"

@@ -454,7 +454,9 @@ export function Manager({
           {data[kind].map((item) => (
             <div key={item.id}>
               {"avatar" in item && <Avatar owner={item} />}
-              <span className={item.archived ? "muted" : ""}>
+              <span
+                className={`manager-item-label ${item.archived ? "muted" : ""}`}
+              >
                 {"color" in item && (
                   <i
                     className="status-dot"

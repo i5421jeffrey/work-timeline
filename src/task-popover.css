@@ -253,6 +253,9 @@
     color: #d5cfee;
     z-index: 10;
   }
+  .hierarchical-gantt .task-bar .resize-handle.start {
+    width: 4px;
+  }
   .hierarchical-gantt .task-bar .resize-handle.end svg {
     width: 8px;
     height: 12px;

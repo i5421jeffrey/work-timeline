@@ -1051,7 +1051,7 @@ h1 {
   padding: 13px 0;
   border-bottom: 1px solid #262626;
 }
-.manager-list span {
+.manager-list .manager-item-label {
   flex: 1;
   font-size: 12px;
 }

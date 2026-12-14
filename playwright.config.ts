@@ -10,6 +10,11 @@ export default defineConfig({
   },
   projects: [
     {
+      name: "desktop-webkit",
+      testMatch: /interaction-regression\.spec\.ts/,
+      use: { browserName: "webkit", viewport: { width: 1280, height: 720 } },
+    },
+    {
       name: "desktop",
       testIgnore: /app\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
