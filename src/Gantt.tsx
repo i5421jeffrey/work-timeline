@@ -428,36 +428,6 @@ export default function Gantt(props: Props) {
               style={{ left: dimensions.left + i * dayWidth, width: dayWidth }}
             />
           ))}
-          {rows.map((row, index) => {
-            if (
-              row.kind !== "task" ||
-              row.task.parent_id ||
-              !expanded.has(row.task.id)
-            )
-              return null;
-            const count = childrenOf(tasks, row.task.id).length;
-            if (!count) return null;
-            return (
-              <div
-                key={`trunk-${row.task.id}`}
-                className="schedule-trunk"
-                data-root-id={row.task.id}
-                aria-hidden="true"
-                style={{
-                  left:
-                    dimensions.left +
-                    dateToX(preview(row.task).planned_start, start, dayWidth) +
-                    12,
-                  top: layout[index].top + (dimensions.desktop ? 32 : 45),
-                  height:
-                    layout[index + count].top +
-                    (dimensions.desktop ? 13 : 29) -
-                    layout[index].top -
-                    (dimensions.desktop ? 32 : 45),
-                }}
-              />
-            );
-          })}
           <div
             className="today-line"
             style={{ left: dimensions.left + todayX }}
@@ -515,19 +485,14 @@ export default function Gantt(props: Props) {
               120,
               Math.min(480, (above ? spaceAbove : spaceBelow) - 2),
             );
-            const parent = isChild
-              ? data.tasks.find((t) => t.id === task.parent_id)
-              : null;
-            const parentAnchor = parent
-              ? dateToX(preview(parent).planned_start, start, dayWidth) + 12
-              : x;
+            const checklist = isChild && dimensions.desktop;
             // Visual overrun only: the original dates and resize targets never move.
             const overrunWidth = isOverdue(shown, now)
               ? Math.max(0, todayX - endX)
               : 0;
             return (
               <div
-                className={`task-row ${isChild ? "is-subtask" : ""} ${editingId === task.id ? "is-editing" : ""}`}
+                className={`task-row ${isChild ? "is-subtask" : ""} ${checklist ? "is-checklist" : ""} ${checklist && task.status === "completed" ? "is-complete" : ""} ${editingId === task.id ? "is-editing" : ""}`}
                 key={task.id}
                 data-task-id={task.id}
                 data-parent-id={task.parent_id || ""}
@@ -544,7 +509,9 @@ export default function Gantt(props: Props) {
                 >
                   <div className="task-label tree-label">
                     {isChild ? (
-                      <span className="child-branch">└</span>
+                      <span className="child-branch">
+                        {checklist ? "" : "└"}
+                      </span>
                     ) : (
                       <ProjectMoveHandle
                         task={task}
@@ -554,7 +521,25 @@ export default function Gantt(props: Props) {
                       />
                     )}
                     {isChild ? (
-                      <span />
+                      checklist ? (
+                        <input
+                          type="checkbox"
+                          className="checklist-check"
+                          aria-label={`完成子任務 ${task.title}`}
+                          checked={task.status === "completed"}
+                          disabled={busy || quickId === task.id}
+                          onChange={(e) => {
+                            void onSave({
+                              ...task,
+                              status: e.currentTarget.checked
+                                ? "completed"
+                                : "not_started",
+                            }).catch(() => {});
+                          }}
+                        />
+                      ) : (
+                        <span />
+                      )
                     ) : (
                       <button
                         className="icon-button expand-task"
@@ -596,10 +581,12 @@ export default function Gantt(props: Props) {
                           title={task.title}
                           onClick={() => onSelect(task)}
                         >
-                          <i
-                            className="status-dot"
-                            style={{ background: status.color }}
-                          />
+                          {!checklist && (
+                            <i
+                              className="status-dot"
+                              style={{ background: status.color }}
+                            />
+                          )}
                           {task.title}
                         </button>
                       )}
@@ -651,20 +638,66 @@ export default function Gantt(props: Props) {
                       disabled={busy || quickId === task.id}
                       onChange={(id) => onSave({ ...task, assignee_id: id })}
                     />
-                    <time
-                      className={`due-date ${isOverdue(shown, now) ? "overdue" : ""}`}
-                      dateTime={shown.planned_end}
-                      title={`DUE DATE ${format(new Date(shown.planned_end), "yyyy-MM-dd HH:mm")}`}
-                      aria-label={`DUE DATE ${task.title}`}
-                    >
-                      {format(
-                        new Date(shown.planned_end),
-                        new Date(shown.planned_end).getFullYear() ===
-                          now.getFullYear()
-                          ? "MM/dd"
-                          : "yy/MM/dd",
-                      )}
-                    </time>
+                    {checklist ? (
+                      <label
+                        className={`due-date checklist-due ${isOverdue(task, now) ? "overdue" : ""}`}
+                        title={`修改 DUE DATE ${format(new Date(task.planned_end), "yyyy-MM-dd")}`}
+                      >
+                        <time
+                          dateTime={task.planned_end}
+                          aria-label={`DUE DATE ${task.title}`}
+                        >
+                          {format(
+                            new Date(task.planned_end),
+                            new Date(task.planned_end).getFullYear() ===
+                              now.getFullYear()
+                              ? "MM/dd"
+                              : "yy/MM/dd",
+                          )}
+                        </time>
+                        <input
+                          type="date"
+                          aria-label={`修改 DUE DATE ${task.title}`}
+                          value={format(
+                            new Date(task.planned_end),
+                            "yyyy-MM-dd",
+                          )}
+                          disabled={busy || quickId === task.id}
+                          onClick={(e) => {
+                            try {
+                              e.currentTarget.showPicker?.();
+                            } catch {
+                              /* native input fallback */
+                            }
+                          }}
+                          onChange={(e) => {
+                            if (!e.currentTarget.value) return;
+                            const days = differenceInCalendarDays(
+                              new Date(`${e.currentTarget.value}T12:00:00`),
+                              new Date(task.planned_end),
+                            );
+                            void onSave(
+                              rescheduleTask(task, "end", days, true),
+                            ).catch(() => {});
+                          }}
+                        />
+                      </label>
+                    ) : (
+                      <time
+                        className={`due-date ${isOverdue(shown, now) ? "overdue" : ""}`}
+                        dateTime={shown.planned_end}
+                        title={`DUE DATE ${format(new Date(shown.planned_end), "yyyy-MM-dd HH:mm")}`}
+                        aria-label={`DUE DATE ${task.title}`}
+                      >
+                        {format(
+                          new Date(shown.planned_end),
+                          new Date(shown.planned_end).getFullYear() ===
+                            now.getFullYear()
+                            ? "MM/dd"
+                            : "yy/MM/dd",
+                        )}
+                      </time>
+                    )}
                     <button
                       className="icon-button row-edit"
                       aria-label={`${editingId === task.id ? "收起" : "編輯"}工作 ${task.title}`}
@@ -735,100 +768,92 @@ export default function Gantt(props: Props) {
                     </div>
                   )}
                 </div>
-                {isChild && parent && (
+                {!checklist && (
                   <div
-                    className="schedule-branch"
-                    aria-hidden="true"
-                    style={{
-                      left: dimensions.left + Math.min(parentAnchor, x),
-                      width: Math.abs(x - parentAnchor),
-                    }}
-                  />
-                )}
-                <div
-                  role="group"
-                  className={`task-bar ${children.length ? "parent-bar" : ""} ${isOverdue(shown, now) ? "overdue" : ""} ${drag?.id === task.id ? "dragging" : ""}`}
-                  aria-label={`${task.title}，${status.label}，${progress}%，DUE DATE ${format(new Date(shown.planned_end), "yyyy-MM-dd")}`}
-                  style={
-                    {
-                      left: dimensions.left + x,
-                      width: Math.max(endX - x, 24),
-                      "--status": status.color,
-                    } as React.CSSProperties
-                  }
-                  onPointerDown={(e) => begin(e, task, "move")}
-                  onPointerMove={move}
-                  onPointerUp={(e) => end(e, task)}
-                  onPointerCancel={() => {
-                    dragRef.current = null;
-                    touchStart.current = null;
-                    setDrag(null);
-                  }}
-                >
-                  <button
-                    className="bar-open"
-                    aria-label={`編輯甘特 ${task.title}`}
-                    onClick={(e) => {
-                      if (e.detail === 0) onSelect(task);
+                    role="group"
+                    className={`task-bar ${children.length ? "parent-bar" : ""} ${isOverdue(shown, now) ? "overdue" : ""} ${drag?.id === task.id ? "dragging" : ""}`}
+                    aria-label={`${task.title}，${status.label}，${progress}%，DUE DATE ${format(new Date(shown.planned_end), "yyyy-MM-dd")}`}
+                    style={
+                      {
+                        left: dimensions.left + x,
+                        width: Math.max(endX - x, 24),
+                        "--status": status.color,
+                      } as React.CSSProperties
+                    }
+                    onPointerDown={(e) => begin(e, task, "move")}
+                    onPointerMove={move}
+                    onPointerUp={(e) => end(e, task)}
+                    onPointerCancel={() => {
+                      dragRef.current = null;
+                      touchStart.current = null;
+                      setDrag(null);
                     }}
                   >
+                    <button
+                      className="bar-open"
+                      aria-label={`編輯甘特 ${task.title}`}
+                      onClick={(e) => {
+                        if (e.detail === 0) onSelect(task);
+                      }}
+                    >
+                      <span
+                        className="bar-fill"
+                        style={{ width: `${progress}%` }}
+                      />
+                      <span className="bar-text">
+                        {task.status === "completed" ? (
+                          <Check size={12} />
+                        ) : isOverdue(shown, now) ? (
+                          <AlertTriangle size={12} />
+                        ) : null}
+                        {task.title}
+                        <b>{progress}%</b>
+                      </span>
+                    </button>
                     <span
-                      className="bar-fill"
-                      style={{ width: `${progress}%` }}
+                      className="due-endpoint"
+                      title={`DUE DATE ${format(new Date(shown.planned_end), "yyyy-MM-dd")}`}
+                      aria-hidden="true"
                     />
-                    <span className="bar-text">
-                      {task.status === "completed" ? (
-                        <Check size={12} />
-                      ) : isOverdue(shown, now) ? (
-                        <AlertTriangle size={12} />
-                      ) : null}
-                      {task.title}
-                      <b>{progress}%</b>
-                    </span>
-                  </button>
-                  <span
-                    className="due-endpoint"
-                    title={`DUE DATE ${format(new Date(shown.planned_end), "yyyy-MM-dd")}`}
-                    aria-hidden="true"
-                  />
-                  {(["start", "end"] as const).map((mode) => (
-                    <span
-                      key={mode}
-                      className={`resize-handle ${mode}`}
-                      role="slider"
-                      tabIndex={0}
-                      aria-label={`調整${mode === "start" ? "開始" : "DUE DATE"} ${task.title}`}
-                      aria-valuenow={Date.parse(
-                        mode === "start"
-                          ? shown.planned_start
-                          : shown.planned_end,
-                      )}
-                      aria-valuetext={format(
-                        new Date(
+                    {(["start", "end"] as const).map((mode) => (
+                      <span
+                        key={mode}
+                        className={`resize-handle ${mode}`}
+                        role="slider"
+                        tabIndex={0}
+                        aria-label={`調整${mode === "start" ? "開始" : "DUE DATE"} ${task.title}`}
+                        aria-valuenow={Date.parse(
                           mode === "start"
                             ? shown.planned_start
                             : shown.planned_end,
-                        ),
-                        "yyyy-MM-dd",
-                      )}
-                      onPointerDown={(e) => begin(e, task, mode)}
-                      onKeyDown={(e) => {
-                        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight")
-                          return;
-                        e.preventDefault();
-                        if (busy) return;
-                        const changed = rescheduleTask(
-                          task,
-                          mode,
-                          e.key === "ArrowLeft" ? -1 : 1,
-                          dimensions.desktop,
-                        );
-                        if (changed !== task) void onReschedule(changed);
-                      }}
-                    />
-                  ))}
-                </div>
-                {overrunWidth > 0 && (
+                        )}
+                        aria-valuetext={format(
+                          new Date(
+                            mode === "start"
+                              ? shown.planned_start
+                              : shown.planned_end,
+                          ),
+                          "yyyy-MM-dd",
+                        )}
+                        onPointerDown={(e) => begin(e, task, mode)}
+                        onKeyDown={(e) => {
+                          if (e.key !== "ArrowLeft" && e.key !== "ArrowRight")
+                            return;
+                          e.preventDefault();
+                          if (busy) return;
+                          const changed = rescheduleTask(
+                            task,
+                            mode,
+                            e.key === "ArrowLeft" ? -1 : 1,
+                            dimensions.desktop,
+                          );
+                          if (changed !== task) void onReschedule(changed);
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+                {!checklist && overrunWidth > 0 && (
                   <div
                     className={`schedule-overrun ${isChild ? "child-overrun" : "parent-overrun"}`}
                     role="img"

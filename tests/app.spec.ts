@@ -94,14 +94,12 @@ test("ISO weeks include their week-year and weekends share weekday styling", asy
   await expect(page.locator(".grid-day.weekend,.date-cell.muted")).toHaveCount(
     0,
   );
-  const colors = await page
-    .locator(".date-cell")
-    .evaluateAll((nodes) =>
-      nodes.map((el) => ({
-        background: getComputedStyle(el).backgroundColor,
-        color: getComputedStyle(el).color,
-      })),
-    );
+  const colors = await page.locator(".date-cell").evaluateAll((nodes) =>
+    nodes.map((el) => ({
+      background: getComputedStyle(el).backgroundColor,
+      color: getComputedStyle(el).color,
+    })),
+  );
   expect(new Set(colors.map((c) => c.background)).size).toBe(1);
   expect(new Set(colors.map((c) => c.color)).size).toBe(1);
 });
@@ -132,9 +130,9 @@ test("today is centered, browsing pauses follow and returning restores it", asyn
   await expect(page.locator(".workspace-footer")).toContainText("手動瀏覽");
   expect(await distance()).toBeGreaterThan(150);
 });
-test("script checklist expands into six independent Gantt children and collapses cleanly", async ({
+test("script expands into its desktop checklist and collapses cleanly", async ({
   page,
-}) => {
+}, info) => {
   const parent = taskRow(page, "編寫腳本");
   await expect(parent.locator(".subtask-count")).toHaveText("2/6");
   await expect(page.locator(".is-subtask")).toHaveCount(0);
@@ -149,7 +147,9 @@ test("script checklist expands into six independent Gantt children and collapses
     "畫出完整分支",
   ]) {
     const row = taskRow(page, title);
-    await expect(row.locator(".task-bar")).toHaveCount(1);
+    await expect(row.locator(".task-bar")).toHaveCount(
+      info.project.name === "desktop" ? 0 : 1,
+    );
     await expect(row.locator(".owner-avatar")).toHaveCount(1);
     await expect(row.locator(".due-date")).toHaveText(/\d{2}\/\d{2}/);
     await expect(row.locator(".project-move-handle")).toHaveCount(0);
