@@ -234,3 +234,41 @@
     display: none;
   }
 }
+.project-nav-item {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.project-nav-item > .project-nav {
+  flex: 1;
+  min-width: 0;
+}
+.project-nav .project-name {
+  margin-left: 0;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+.project-nav .project-code-label {
+  flex: none;
+  margin-left: auto;
+}
+.project-edit {
+  flex: none;
+  width: 24px;
+  height: 28px;
+  padding: 0;
+  color: #819b8b;
+}
+span.dr-badge:hover {
+  text-decoration: none;
+}
+@media (max-width: 700px) {
+  .mobile-projects .project-nav-item {
+    flex: none;
+  }
+}

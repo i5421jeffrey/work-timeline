@@ -14,12 +14,14 @@ import {
   Minus,
   PanelLeftClose,
   PanelLeftOpen,
+  Pencil,
   Plus,
   RefreshCw,
   Users,
 } from "lucide-react";
 import { format, startOfDay, addDays } from "date-fns";
 import Gantt from "./Gantt";
+import ProjectEditor from "./ProjectEditor";
 import { Dialog, Manager } from "./Dialogs";
 import { cloudStore, createDemoStore, supabase } from "./store";
 import { newTask } from "./time";
@@ -118,6 +120,7 @@ export default function App() {
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [taskListOpen, setTaskListOpen] = useState(false);
+  const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
   const openTaskList = useCallback(() => setTaskListOpen(true), []);
   const [undo, setUndo] = useState<{
     id: string;
@@ -171,6 +174,7 @@ export default function App() {
     setData(empty);
     setQuickId(null);
     setManager(null);
+    setEditingProjectId(null);
     setError("");
     setUndo(null);
     if (!demo && !user) {
@@ -314,29 +318,40 @@ export default function App() {
         {data.projects
           .filter((p) => !p.archived)
           .map((p) => (
-            <button
-              key={p.id}
-              className={`nav-button project-nav ${project === p.id ? "selected" : ""} ${dropTarget === p.id ? "drop-target" : ""}`}
-              data-project-drop={p.id}
-              aria-label={`專案 ${p.name}`}
-              onClick={() => setProject(project === p.id ? "" : p.id)}
-            >
-              <i className="project-square" style={{ background: p.color }} />
-              {p.name}
-              <span
-                style={{
-                  color: p.dr_status
-                    ? drStatuses[p.dr_status].color
-                    : undefined,
-                }}
-                title={
-                  p.dr_status ? drStatuses[p.dr_status].label : "DR 未設定"
-                }
+            <div className="project-nav-item" key={p.id}>
+              <button
+                className={`nav-button project-nav ${project === p.id ? "selected" : ""} ${dropTarget === p.id ? "drop-target" : ""}`}
+                data-project-drop={p.id}
+                aria-label={`專案 ${p.name}`}
+                onClick={() => setProject(project === p.id ? "" : p.id)}
               >
-                {p.dr_status ? drStatuses[p.dr_status].symbol : ""}{" "}
-                {projectCode(p)}
-              </span>
-            </button>
+                <i className="project-square" style={{ background: p.color }} />
+                <span className="project-name">{p.name}</span>
+                <span
+                  className="project-code-label"
+                  style={{
+                    color: p.dr_status
+                      ? drStatuses[p.dr_status].color
+                      : undefined,
+                  }}
+                  title={
+                    p.dr_status ? drStatuses[p.dr_status].label : "DR 未設定"
+                  }
+                >
+                  {p.dr_status ? drStatuses[p.dr_status].symbol : ""}{" "}
+                  {projectCode(p)}
+                </span>
+              </button>
+              <button
+                className="icon-button project-edit"
+                aria-label={`編輯專案 ${p.name}`}
+                title={`編輯專案 ${p.name}`}
+                disabled={busy || loading}
+                onClick={() => setEditingProjectId(p.id)}
+              >
+                <Pencil size={13} />
+              </button>
+            </div>
           ))}
       </>
     );
@@ -616,7 +631,6 @@ export default function App() {
               onAddSubtask={addTask}
               onSave={(task) => mutate(() => store.saveTask(task))}
               onDelete={(task) => mutate(() => store.deleteTask(task.id))}
-              onSaveProject={(p) => mutate(() => store.saveProject(p))}
               onMoveProject={moveTask}
               onDragTarget={setDropTarget}
               onReschedule={async (task) => {
@@ -648,6 +662,22 @@ export default function App() {
           </span>
         </footer>
       </main>
+      {editingProjectId &&
+        data.projects.some((p) => p.id === editingProjectId) && (
+          <Dialog
+            title={`編輯專案 ${data.projects.find((p) => p.id === editingProjectId)!.name}`}
+            onClose={() => setEditingProjectId(null)}
+          >
+            <ProjectEditor
+              key={editingProjectId}
+              project={data.projects.find((p) => p.id === editingProjectId)!}
+              assignees={data.assignees}
+              busy={busy}
+              onClose={() => setEditingProjectId(null)}
+              onSave={(value) => mutate(() => store.saveProject(value))}
+            />
+          </Dialog>
+        )}
       {manager && (
         <Manager
           kind={manager}
@@ -672,6 +702,9 @@ export default function App() {
               勾選完成，取消勾選恢復尚未開始；每列有獨立 OWNER 與 DUE DATE，
               點日期可開啟日期選擇器。桌面工作清單預設收合，可按工具列按鈕展開。
               點鉛筆或長條會在工作旁開啟浮動編輯視窗，按取消或 Esc 關閉。
+              右側長條前的箭頭可展開子任務文字清單，頭像可更換 OWNER；
+              已完成顯示綠色實心點與青綠字，未完成顯示白色中空點與白字。
+              專案請由側欄 DR 編碼旁的鉛筆編輯。
             </p>
             <h3>排程與進度</h3>
             <p>

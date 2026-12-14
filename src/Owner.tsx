@@ -49,12 +49,14 @@ export function OwnerPicker({
   onChange,
   disabled = false,
   showName = false,
+  labelPrefix = "OWNER",
 }: {
   owners: Assignee[];
   value: string | null;
   onChange(id: string | null): void | Promise<void>;
   disabled?: boolean;
   showName?: boolean;
+  labelPrefix?: string;
 }) {
   const [open, setOpen] = useState(false),
     [error, setError] = useState("");
@@ -101,7 +103,7 @@ export function OwnerPicker({
         ref={trigger}
         type="button"
         className={`owner-trigger ${showName ? "with-name" : ""}`}
-        aria-label={`OWNER ${owner?.name || "未指派"}`}
+        aria-label={`${labelPrefix} ${owner?.name || "未指派"}`}
         title={owner?.name || "未指派"}
         aria-haspopup="listbox"
         aria-expanded={open}

@@ -26,11 +26,10 @@ import {
   Plus,
   X,
 } from "lucide-react";
-import type { Project, Snapshot, Task } from "./types";
+import type { Snapshot, Task } from "./types";
 import { statuses } from "./types";
 import { TaskEditor } from "./Dialogs";
 import { OwnerPicker } from "./Owner";
-import ProjectEditor from "./ProjectEditor";
 import { drStatuses, projectCode } from "./project";
 import { childrenOf, taskProgress, weekLabel } from "./tasks";
 import {
@@ -57,7 +56,6 @@ interface Props {
   onQuickDone(): void;
   onSave(task: Task): Promise<void>;
   onDelete(task: Task): Promise<void>;
-  onSaveProject(project: Project): Promise<void>;
   onReschedule(task: Task): Promise<void>;
   onAddSubtask(parent: Task): Promise<Task | null>;
   onMoveProject(id: string, projectId: string | null): Promise<void>;
@@ -76,7 +74,6 @@ export default function Gantt(props: Props) {
     onQuickDone,
     onSave,
     onDelete,
-    onSaveProject,
     onReschedule,
     onAddSubtask,
     onMoveProject,
@@ -88,12 +85,21 @@ export default function Gantt(props: Props) {
     onOpenList,
   } = props;
   const { projects, assignees } = data;
-  const [editingId, setEditingId] = useState<string | null>(null),
-    [editTab, setEditTab] = useState<"task" | "project">("task");
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const onSelect = (task: Task) => {
     setEditingId(task.id);
-    setEditTab("task");
+  };
+  const toggleChildren = (id: string) => {
+    setExpanded((old) => {
+      const next = new Set(old);
+      if (next.has(id)) {
+        next.delete(id);
+        if (data.tasks.find((t) => t.id === editingId)?.parent_id === id)
+          setEditingId(null);
+      } else next.add(id);
+      return next;
+    });
   };
   useEffect(() => {
     if (quickId) onOpenList();
@@ -485,6 +491,25 @@ export default function Gantt(props: Props) {
                       新增子任務
                     </button>
                   </div>
+                  {dimensions.desktop && (
+                    <button
+                      className="plot-add-child"
+                      style={{
+                        left:
+                          dimensions.left +
+                          Math.max(
+                            dateToX(row.parent.planned_start, start, dayWidth),
+                            scrollX + 64,
+                          ),
+                      }}
+                      disabled={busy || !!quickId}
+                      aria-label={`甘特新增子任務 ${row.parent.title}`}
+                      onClick={() => void onAddSubtask(row.parent)}
+                    >
+                      <Plus size={11} />
+                      新增子任務
+                    </button>
+                  )}
                 </div>
               );
             const task = row.task,
@@ -564,20 +589,7 @@ export default function Gantt(props: Props) {
                         className="icon-button expand-task"
                         aria-label={`${expanded.has(task.id) ? "收合" : "展開"}子任務 ${task.title}`}
                         aria-expanded={expanded.has(task.id)}
-                        onClick={() => {
-                          setExpanded((old) => {
-                            const next = new Set(old);
-                            if (next.has(task.id)) {
-                              next.delete(task.id);
-                              if (
-                                data.tasks.find((t) => t.id === editingId)
-                                  ?.parent_id === task.id
-                              )
-                                setEditingId(null);
-                            } else next.add(task.id);
-                            return next;
-                          });
-                        }}
+                        onClick={() => toggleChildren(task.id)}
                       >
                         {expanded.has(task.id) ? (
                           <ChevronDown size={12} />
@@ -619,20 +631,16 @@ export default function Gantt(props: Props) {
                             />
                             {project?.name || "未分類"}
                             {project?.dr_status && (
-                              <button
+                              <span
                                 className="dr-badge"
                                 style={{
                                   color: drStatuses[project.dr_status].color,
                                 }}
                                 title={`${projectCode(project)} ${drStatuses[project.dr_status].label}`}
-                                onClick={() => {
-                                  setEditingId(task.id);
-                                  setEditTab("project");
-                                }}
                               >
                                 {drStatuses[project.dr_status].symbol}{" "}
                                 {projectCode(project)}
-                              </button>
+                              </span>
                             )}
                             {children.length > 0 && (
                               <span
@@ -747,51 +755,87 @@ export default function Gantt(props: Props) {
                         ...(above ? { bottom: item.size } : {}),
                       }}
                     >
-                      <div className="inline-tabs">
-                        <button
-                          className={editTab === "task" ? "selected" : ""}
-                          onClick={() => setEditTab("task")}
-                        >
-                          工作
-                        </button>
-                        {project && (
-                          <button
-                            className={editTab === "project" ? "selected" : ""}
-                            onClick={() => setEditTab("project")}
-                          >
-                            專案 · {project.name}
-                          </button>
-                        )}
-                      </div>
-                      {editTab === "project" && project ? (
-                        <ProjectEditor
-                          key={project.id}
-                          project={project}
-                          assignees={assignees}
-                          busy={busy}
-                          onClose={() => setEditingId(null)}
-                          onSave={onSaveProject}
-                        />
-                      ) : (
-                        <TaskEditor
-                          key={task.id}
-                          task={task}
-                          data={data}
-                          busy={busy}
-                          onClose={() => setEditingId(null)}
-                          onSave={async (value) => {
-                            await onSave(value);
-                            setEditingId(null);
-                          }}
-                          onDelete={async (value) => {
-                            await onDelete(value);
-                            setEditingId(null);
-                          }}
-                        />
-                      )}
+                      <TaskEditor
+                        key={task.id}
+                        task={task}
+                        data={data}
+                        busy={busy}
+                        onClose={() => setEditingId(null)}
+                        onSave={async (value) => {
+                          await onSave(value);
+                          setEditingId(null);
+                        }}
+                        onDelete={async (value) => {
+                          await onDelete(value);
+                          setEditingId(null);
+                        }}
+                      />
                     </TaskPopover>
                   )}
                 </div>
+                {dimensions.desktop && !isChild && (
+                  <div
+                    className="plot-task-prefix"
+                    role="group"
+                    aria-label={`甘特工作導覽 ${task.title}`}
+                    style={{
+                      left: dimensions.left + Math.max(x - 58, scrollX + 4),
+                    }}
+                  >
+                    {children.length > 0 ? (
+                      <button
+                        className="icon-button plot-expand"
+                        aria-label={`甘特${expanded.has(task.id) ? "收合" : "展開"}子任務 ${task.title}`}
+                        aria-expanded={expanded.has(task.id)}
+                        onClick={() => toggleChildren(task.id)}
+                      >
+                        {expanded.has(task.id) ? (
+                          <ChevronDown size={12} />
+                        ) : (
+                          <ChevronRight size={12} />
+                        )}
+                      </button>
+                    ) : (
+                      <span className="plot-expand-spacer" />
+                    )}
+                    <OwnerPicker
+                      owners={assignees}
+                      value={task.assignee_id}
+                      labelPrefix="甘特 OWNER"
+                      disabled={busy || quickId === task.id}
+                      onChange={(id) => onSave({ ...task, assignee_id: id })}
+                    />
+                  </div>
+                )}
+                {checklist &&
+                  (() => {
+                    const parent = tasks.find((p) => p.id === task.parent_id);
+                    const parentX = parent
+                      ? dateToX(preview(parent).planned_start, start, dayWidth)
+                      : x;
+                    const left = Math.max(parentX, scrollX + 64);
+                    return (
+                      <button
+                        className={`plot-child-label ${task.status === "completed" ? "completed" : "incomplete"}`}
+                        style={{
+                          left: dimensions.left + left,
+                          maxWidth: Math.max(
+                            0,
+                            dimensions.width -
+                              dimensions.left -
+                              (left - scrollX) -
+                              12,
+                          ),
+                        }}
+                        aria-label={`編輯甘特子任務 ${task.title}，${task.status === "completed" ? "已完成" : "未完成"}`}
+                        onClick={() => onSelect(task)}
+                        disabled={busy || quickId === task.id}
+                      >
+                        <i className="plot-child-dot" aria-hidden="true" />
+                        <span>{task.title}</span>
+                      </button>
+                    );
+                  })()}
                 {!checklist && (
                   <div
                     role="group"
@@ -939,7 +983,9 @@ function TaskPopover({
         panel.current?.offsetHeight || maxHeight,
         maxHeight,
       );
-      const bar = row.querySelector(".task-bar")?.getBoundingClientRect();
+      const bar = row
+        .querySelector(".plot-child-label, .task-bar")
+        ?.getBoundingClientRect();
       const desiredLeft = listWidth
         ? bounds.left + listWidth + 12
         : Math.max(
