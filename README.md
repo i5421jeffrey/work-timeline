@@ -1,21 +1,21 @@
 # Work Timeline
 
-個人工作與專案進度管理系統。**目前首頁改為桌面外觀預覽稿**，依使用者提供的參考截圖設計深灰綠面板、雙層導覽、圓角元件、膠囊按鈕與紫色／青綠點綴；不使用第三方品牌 Logo。
+個人工作與專案進度管理系統。首頁為完整可操作的工作時間軸，依使用者提供的參考截圖設計深灰綠面板、圓角元件、膠囊按鈕與紫色／青綠點綴；只參考外觀，不加入 Agent、Autopilot、文件或程式碼功能，不使用第三方品牌 Logo。
 
-首頁只展示 UI：按鈕、勾選框、Autopilot 與 Agent 輸入區均尚未接功能，不會修改資料，也不載入 Supabase。示意日期、OWNER 與工作內容皆為固定樣本，不代表真實專案狀態。先快速迭代外觀，再逐步接回功能。
+桌面左側為單一整合導覽，預設只顯示窄圖示列，點標題左側的「展開工作空間」才顯示專案清單，再點可收合。新增／編輯工作、Checklist、OWNER、日期調整、專案管理及移動／復原均使用既有 Store 與真實操作流程。沒有另行展示用的假按鈕。
 
 - 網站：<https://i5421jeffrey.github.io/work-timeline/>
 - 原始碼：<https://github.com/i5421jeffrey/work-timeline>
 - 下載：<https://github.com/i5421jeffrey/work-timeline/archive/refs/heads/main.zip>
-- 保留功能版：<https://i5421jeffrey.github.io/work-timeline/?workspace=1>
+- 舊 `?workspace=1` 連結仍可開啟相同工作介面。
 
-## 外觀預覽
+## 介面設計
 
-- `src/VisualPreview.tsx` 與 `src/visual-preview.css`：首頁獨立外觀稿，沿用專案時間軸、OWNER 與子任務 Checklist 的內容方向。
-- `src/main.tsx`：預設顯示外觀稿；僅在 `?workspace=1` 時動態載入原功能版及其樣式，避免首頁接觸登入或資料服務。
-- 桌面優先，不新增手機適配、後端或 API；舊功能程式保留，日後可套入新介面。
+- `src/App.tsx`：首頁功能與整合側欄，無獨立靜態預覽。
+- `src/workspace-theme.css`：桌面深灰綠外觀，保留 40px 主工作／28px 子任務的量測與排程操作。
+- 桌面優先，手機沿用既有介面，不新增後端或 API。
 
-## 保留功能版能力
+## 目前能力
 
 - 今天紅線預設置於時間軸可視區中央；跨日自動左移，工作日期不變。
 - 手動水平瀏覽暫停跟隨；「今天」恢復。日／週／月尺度與縮放。

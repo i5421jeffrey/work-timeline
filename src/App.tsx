@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./styles.css";
+import "./workspace-theme.css";
 import {
   Activity,
   ArrowDownToLine,
@@ -10,6 +11,8 @@ import {
   LoaderCircle,
   LogOut,
   Minus,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   RefreshCw,
   Users,
@@ -112,6 +115,7 @@ export default function App() {
     [todayToken, setTodayToken] = useState(0),
     [now, setNow] = useState(new Date());
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [undo, setUndo] = useState<{
     id: string;
     from: string | null;
@@ -343,27 +347,44 @@ export default function App() {
     );
   if (!demo && !user) return <Login onDemo={() => setDemo(true)} />;
   return (
-    <div className="app-shell compact-workspace">
-      <aside className="sidebar">
+    <div
+      className={`app-shell compact-workspace ${sidebarOpen ? "sidebar-expanded" : "sidebar-collapsed"}`}
+    >
+      <aside className="sidebar" aria-label="工作空間導覽">
         <a className="brand" href="./" aria-label="Work Timeline 首頁">
           <div className="brand-symbol">
             <Activity size={19} />
           </div>
           <span>Work Timeline</span>
         </a>
-        <button className="nav-button active" onClick={() => setProject("")}>
+        <button
+          className={`nav-button ${!project ? "active" : ""}`}
+          aria-label="全部工作"
+          title="全部工作"
+          onClick={() => setProject("")}
+        >
           <CalendarDays size={16} />
           全部工作<span>{data.tasks.filter((t) => !t.parent_id).length}</span>
         </button>
-        <button className="nav-button" onClick={() => setManager("projects")}>
+        <button
+          className="nav-button"
+          aria-label="專案管理"
+          title="專案管理"
+          onClick={() => setManager("projects")}
+        >
           <FolderKanban size={16} />
           專案管理
         </button>
-        <button className="nav-button" onClick={() => setManager("assignees")}>
+        <button
+          className="nav-button"
+          aria-label="OWNER 管理"
+          title="OWNER 管理"
+          onClick={() => setManager("assignees")}
+        >
           <Users size={16} />
           OWNER 管理
         </button>
-        <div className="sidebar-section">
+        <div className="sidebar-section" id="workspace-projects">
           <div className="workspace-label">
             專案
             <button
@@ -377,12 +398,19 @@ export default function App() {
           {projectButtons()}
         </div>
         <div className="sidebar-bottom">
-          <button className="nav-button" onClick={() => setHelp(true)}>
+          <button
+            className="nav-button"
+            aria-label="使用說明"
+            title="使用說明"
+            onClick={() => setHelp(true)}
+          >
             <CircleHelp size={16} />
             使用說明
           </button>
           <button
             className="nav-button"
+            aria-label="匯出備份"
+            title="匯出備份"
             onClick={exportData}
             disabled={loading}
           >
@@ -392,6 +420,8 @@ export default function App() {
           {supabase && (
             <button
               className="nav-button"
+              aria-label={demo ? "返回登入" : "登出"}
+              title={demo ? "返回登入" : "登出"}
               disabled={busy}
               onClick={() => {
                 if (demo) setDemo(false);
@@ -409,6 +439,19 @@ export default function App() {
       </aside>
       <main className="workspace">
         <header className="compact-header">
+          <button
+            className="icon-button sidebar-toggle"
+            aria-label={sidebarOpen ? "收合工作空間" : "展開工作空間"}
+            aria-expanded={sidebarOpen}
+            aria-controls="workspace-projects"
+            onClick={() => setSidebarOpen((open) => !open)}
+          >
+            {sidebarOpen ? (
+              <PanelLeftClose size={18} />
+            ) : (
+              <PanelLeftOpen size={18} />
+            )}
+          </button>
           <h1>工作時間軸</h1>
           {demo && (
             <button

@@ -1,9 +1,13 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
-test.beforeEach(async ({ page }) => {
-  await page.goto("/?workspace=1");
+test.beforeEach(async ({ page }, info) => {
+  await page.goto("/");
   await expect(page.getByRole("region", { name: /工作甘特圖/ })).toBeVisible();
+  if (info.project.name === "desktop")
+    await page
+      .getByRole("button", { name: "展開工作空間", exact: true })
+      .click();
 });
 const taskRow = (page: Page, title: string) =>
   page

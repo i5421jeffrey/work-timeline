@@ -1,0 +1,236 @@
+/* Reference-inspired surfaces over the existing functional workspace.
+   Preserve mobile layout and the Gantt's measured 40px / 28px desktop rows. */
+@media (min-width: 701px) {
+  :root {
+    background: #080c09;
+    color: #d8e0da;
+    --line: #ffffff0e;
+    --muted: #8e9e93;
+    --accent: #aaa1ee;
+  }
+  body {
+    background:
+      radial-gradient(ellipse at 50% 0, #23342940, transparent 65%), #080c09;
+  }
+  .app-shell.compact-workspace {
+    margin: 18px;
+    padding: 8px;
+    height: calc(100dvh - 36px);
+    border: 1px solid #ffffff0c;
+    border-radius: 23px;
+    background: #0d130f;
+    box-shadow:
+      0 20px 90px #0005,
+      inset 0 1px #ffffff04;
+  }
+  .compact-workspace .sidebar {
+    width: 224px;
+    padding: 12px 10px 8px 2px;
+    border: 0;
+    background: transparent;
+  }
+  .compact-workspace.sidebar-collapsed .sidebar {
+    width: 52px;
+    align-items: center;
+    padding-right: 8px;
+  }
+  .compact-workspace .brand {
+    padding: 2px 8px 24px;
+    color: #c9d6cd;
+    text-decoration: none;
+  }
+  .brand-symbol {
+    background: linear-gradient(145deg, #2d3c31, #19231c);
+    color: #c3d7ca;
+    border-radius: 10px;
+    box-shadow:
+      inset 0 1px #ffffff10,
+      0 4px 12px #0003;
+  }
+  .sidebar-collapsed .brand > span,
+  .sidebar-collapsed .sidebar-section,
+  .sidebar-collapsed .sidebar .nav-button > span {
+    display: none;
+  }
+  .sidebar-collapsed .sidebar .nav-button {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    font-size: 0;
+    gap: 0;
+    justify-content: center;
+  }
+  .sidebar-collapsed .sidebar-bottom {
+    width: 36px;
+  }
+  .sidebar-collapsed .brand {
+    padding-inline: 0;
+  }
+  .nav-button {
+    border-radius: 8px;
+    color: #96a79b;
+    padding: 9px 10px;
+  }
+  .nav-button.active,
+  .nav-button.selected {
+    background: #ffffff08;
+    color: #d5e2d9;
+    box-shadow: inset 0 1px #ffffff05;
+  }
+  .nav-button:hover {
+    background: #ffffff09;
+  }
+  .compact-workspace .workspace {
+    border: 1px solid #ffffff0c;
+    border-radius: 16px;
+    overflow: hidden;
+    background: linear-gradient(135deg, #1e2b2025, transparent 50%), #121914;
+    box-shadow: 0 10px 35px #0003;
+  }
+  .compact-header {
+    min-height: 57px;
+    padding: 8px 20px;
+    border-color: #ffffff08;
+  }
+  .compact-header h1 {
+    font-size: 18px;
+    color: #dce5df;
+  }
+  .sidebar-toggle {
+    color: #8eaa99;
+    border-radius: 8px;
+  }
+  .compact-toolbar {
+    padding: 14px 20px;
+    min-height: 55px;
+  }
+  .current-project {
+    color: #96b0a0;
+  }
+  button {
+    border-color: #ffffff12;
+    background-color: #18221b;
+    color: #b8cabc;
+  }
+  button:hover {
+    background-color: #28362c;
+  }
+  button.primary {
+    color: #faf9ff;
+    background: linear-gradient(#9b92e0, #8076c4);
+    border-color: #b0a3ee55;
+    border-radius: 8px;
+    box-shadow:
+      inset 0 1px #ffffff1c,
+      0 2px 6px #0003;
+  }
+  button.primary:hover {
+    background: #9c92df;
+  }
+  .segmented {
+    padding: 3px;
+    border-radius: 20px;
+    background: #ffffff04;
+    border-color: #ffffff09;
+  }
+  .segmented button {
+    border-radius: 16px;
+    background: transparent;
+    color: #8da292;
+  }
+  .segmented button.selected {
+    background: #344239;
+    color: #dfe8e2;
+    box-shadow: inset 0 1px #ffffff09;
+  }
+  .today-button {
+    border-radius: 20px;
+    color: #a5b9ac;
+  }
+  .compact-workspace .timeline-wrap {
+    margin: 0 20px;
+    border-radius: 11px;
+    border-color: #ffffff0b;
+    background: #101712;
+  }
+  .timeline-header,
+  .header-label,
+  .task-left,
+  .task-label,
+  .list-header,
+  .timeline-corner {
+    background: #151e18;
+  }
+  .timeline-header,
+  .fixed-label {
+    border-color: #ffffff0c;
+  }
+  .hierarchical-gantt .date-cell,
+  .hierarchical-gantt .week-cell {
+    background: #151e18;
+    border-color: #ffffff0c;
+    color: #879c8e;
+  }
+  .hierarchical-gantt .date-cell strong {
+    color: #c8d9ce;
+  }
+  .today-button.following {
+    background: #26372c;
+    border-color: #708c7960;
+  }
+  .hierarchical-gantt .task-bar,
+  .hierarchical-gantt .task-bar:hover,
+  .hierarchical-gantt .task-bar.overdue {
+    border-color: #a79bdd70;
+    border-radius: 5px;
+    color: #d5cfee;
+    background: #a499d906;
+  }
+  .hierarchical-gantt .task-bar .bar-fill {
+    background: #a79bdd;
+  }
+  .hierarchical-gantt .checklist-check {
+    accent-color: #9b91dc;
+  }
+  .hierarchical-gantt .add-subtask {
+    background: #151e18;
+    color: #96ad9e;
+  }
+  .gantt {
+    scrollbar-color: #3c5142 #121a15;
+  }
+  .task-row:hover .task-left,
+  .task-row:hover .task-label {
+    background: #1b2920;
+  }
+  .task-title {
+    color: #ceddd2;
+  }
+  .task-row.is-checklist .task-label {
+    background: #131d16;
+  }
+  .inline-task-editor,
+  .inline-project-editor,
+  .dialog,
+  .owner-popover {
+    background: #19231c;
+    border-color: #ffffff16;
+    border-radius: 12px;
+  }
+  input,
+  select,
+  textarea {
+    background: #111a14;
+    border-color: #ffffff19;
+    color: #d3e0d7;
+  }
+  .compact-workspace .workspace-footer {
+    padding: 12px 22px;
+    color: #819888;
+  }
+}
+@media (max-width: 700px) {
+  .sidebar-toggle {
+    display: none;
+  }
+}
