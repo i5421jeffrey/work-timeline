@@ -1,12 +1,21 @@
 # Work Timeline
 
-以今天為中心的個人工作與專案進度管理系統。深色介面參考 Vercel 網站的純黑、黑白高對比、細緻邊框與 Geist 字體；不使用其品牌素材。僅參考視覺風格，仍以 GitHub Pages 發布、Supabase 儲存資料。
+個人工作與專案進度管理系統。**目前首頁改為桌面外觀預覽稿**，依使用者提供的參考截圖設計深灰綠面板、雙層導覽、圓角元件、膠囊按鈕與紫色／青綠點綴；不使用第三方品牌 Logo。
+
+首頁只展示 UI：按鈕、勾選框、Autopilot 與 Agent 輸入區均尚未接功能，不會修改資料，也不載入 Supabase。示意日期、OWNER 與工作內容皆為固定樣本，不代表真實專案狀態。先快速迭代外觀，再逐步接回功能。
 
 - 網站：<https://i5421jeffrey.github.io/work-timeline/>
 - 原始碼：<https://github.com/i5421jeffrey/work-timeline>
 - 下載：<https://github.com/i5421jeffrey/work-timeline/archive/refs/heads/main.zip>
+- 保留功能版：<https://i5421jeffrey.github.io/work-timeline/?workspace=1>
 
-## 目前能力
+## 外觀預覽
+
+- `src/VisualPreview.tsx` 與 `src/visual-preview.css`：首頁獨立外觀稿，沿用專案時間軸、OWNER 與子任務 Checklist 的內容方向。
+- `src/main.tsx`：預設顯示外觀稿；僅在 `?workspace=1` 時動態載入原功能版及其樣式，避免首頁接觸登入或資料服務。
+- 桌面優先，不新增手機適配、後端或 API；舊功能程式保留，日後可套入新介面。
+
+## 保留功能版能力
 
 - 今天紅線預設置於時間軸可視區中央；跨日自動左移，工作日期不變。
 - 手動水平瀏覽暫停跟隨；「今天」恢復。日／週／月尺度與縮放。
