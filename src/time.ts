@@ -5,6 +5,7 @@ import {
   startOfDay,
 } from "date-fns";
 import type { Task } from "./types";
+import { taskHealthStatuses } from "./types";
 
 export const ROW_HEIGHT = 60;
 export const DAYS = 731;
@@ -49,6 +50,13 @@ export function isOverdue(task: Task, now: Date) {
 }
 export function validateTask(task: Task): string | null {
   if (!task.title.trim()) return "請填寫工作名稱";
+  if (
+    task.health_status != null &&
+    !Object.hasOwn(taskHealthStatuses, task.health_status)
+  )
+    return "主工作狀態無效";
+  if (task.parent_id && task.health_status != null)
+    return "只有主工作可設定獨立狀態";
   const start = new Date(task.planned_start).getTime(),
     end = new Date(task.planned_end).getTime();
   if (!Number.isFinite(start) || !Number.isFinite(end))
@@ -99,6 +107,7 @@ export function newTask(): Task {
     estimated_hours: 0,
     priority: "medium",
     status: "not_started",
+    health_status: null,
     progress: 0,
     latest_update: "",
     notes: "",

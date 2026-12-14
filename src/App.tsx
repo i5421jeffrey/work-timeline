@@ -25,9 +25,9 @@ import ProjectEditor from "./ProjectEditor";
 import { Dialog, Manager } from "./Dialogs";
 import { cloudStore, createDemoStore, supabase } from "./store";
 import { newTask } from "./time";
-import { statuses } from "./types";
+import { statuses, taskHealthStatuses } from "./types";
 import { drStatuses, projectCode } from "./project";
-import { normalizeProgress } from "./tasks";
+import { compareTaskDue, normalizeProgress } from "./tasks";
 import type { Assignee, Project, Snapshot, Store, Task } from "./types";
 
 const empty: Snapshot = { projects: [], assignees: [], tasks: [], updates: [] };
@@ -119,9 +119,7 @@ export default function App() {
     [now, setNow] = useState(new Date());
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [taskListOpen, setTaskListOpen] = useState(false);
   const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
-  const openTaskList = useCallback(() => setTaskListOpen(true), []);
   const [undo, setUndo] = useState<{
     id: string;
     from: string | null;
@@ -227,11 +225,7 @@ export default function App() {
               ? t.project_id === null
               : t.project_id === project),
         )
-        .sort(
-          (a, b) =>
-            a.planned_start.localeCompare(b.planned_start) ||
-            a.id.localeCompare(b.id),
-        ),
+        .sort(compareTaskDue),
     [data.tasks, project],
   );
   async function addTask(parent?: Task): Promise<Task | null> {
@@ -516,19 +510,6 @@ export default function App() {
           {projectButtons()}
         </nav>
         <div className="compact-toolbar chart-only-toolbar">
-          <button
-            className="icon-button task-list-toggle"
-            aria-label={taskListOpen ? "收合工作清單" : "展開工作清單"}
-            aria-expanded={taskListOpen}
-            aria-controls="task-timeline"
-            onClick={() => setTaskListOpen((open) => !open)}
-          >
-            {taskListOpen ? (
-              <PanelLeftClose size={17} />
-            ) : (
-              <PanelLeftOpen size={17} />
-            )}
-          </button>
           <span className="current-project">
             {project
               ? data.projects.find((p) => p.id === project)?.name || "未分類"
@@ -616,8 +597,6 @@ export default function App() {
             </div>
           ) : (
             <Gantt
-              listOpen={taskListOpen}
-              onOpenList={openTaskList}
               tasks={visible}
               data={data}
               now={now}
@@ -649,7 +628,18 @@ export default function App() {
           )}
         </div>
         <footer className="workspace-footer">
-          <div className="legend">
+          <div className="legend plot-health-legend">
+            {Object.values(taskHealthStatuses).map((s) => (
+              <span key={s.label}>
+                <b style={{ color: s.color }}>{s.symbol}</b>
+                {s.label}
+              </span>
+            ))}
+            <span>
+              <b style={{ color: "#45dec4" }}>✓</b>已完成
+            </span>
+          </div>
+          <div className="legend task-status-legend">
             {Object.values(statuses).map((s) => (
               <span key={s.label}>
                 <i style={{ background: s.color }} />
@@ -698,26 +688,33 @@ export default function App() {
           <div className="help-content">
             <h3>階層式甘特圖</h3>
             <p>
-              桌面點箭頭展開子任務 Checklist，按「新增子任務」直接插入清單列。
-              勾選完成，取消勾選恢復尚未開始；每列有獨立 OWNER 與 DUE DATE，
-              點日期可開啟日期選擇器。桌面工作清單預設收合，可按工具列按鈕展開。
-              點鉛筆或長條會在工作旁開啟浮動編輯視窗，按取消或 Esc 關閉。
-              右側長條前的箭頭可展開子任務文字清單，頭像可更換 OWNER；
+              桌面只有甘特圖，已移除左側工作清單。所有主工作前都有箭頭，
+              點開後可按「新增子任務」。新增工作直接開啟浮動編輯視窗，
+              點長條或子任務文字也能編輯，按取消或 Esc 關閉。
+              點子任務圓點切換完成／尚未開始；期限在子任務編輯視窗內調整。
+              長條前的頭像可更換 OWNER；
               已完成顯示綠色實心點與青綠字，未完成顯示白色中空點與白字。
               專案請由側欄 DR 編碼旁的鉛筆編輯。
             </p>
             <h3>排程與進度</h3>
             <p>
-              主工作開始與 DUE DATE
-              用長條及兩端拖曳調整；桌面子任務不顯示甘特線條，逾期只將清單日期標紅。
+              主工作開始與 DUE DATE 用長條及兩端拖曳調整。主工作與同組子任務各依
+              DUE DATE 由近到遠排序， 子任務不顯示甘特線條。
               手機暫時沿用既有介面。主工作排程不會連動子任務。無子任務時：完成為
               100%，其他為
               0%；有子任務時自動平均。全數完成會提示結案，不自動完成主工作。
             </p>
             <h3>跨專案移動</h3>
             <p>
-              拖曳主工作左側把手至專案，子任務一起移動並保留日期、OWNER
-              與狀態。成功後可復原。子任務不單獨跨專案移動；手機可拖到上方專案列。
+              桌面在主工作編輯視窗選擇「移至專案」並儲存，子任務一起移動，
+              保留日期、OWNER 與狀態。成功後可復原。子任務不單獨跨專案移動；
+              手機沿用把手拖到上方專案列。
+            </p>
+            <h3>主工作狀態</h3>
+            <p>
+              每個主工作獨立設定 ◎ 順利進行、○ 執行中／待成果、△ 方案待決、 ×
+              無解法／無方向，以青綠／藍／黃／紅色顯示。未設定不推測，
+              已完成時改顯示青綠色 ✓；不連動專案健康狀態或完成進度。
             </p>
             <h3>日期與 DR</h3>
             <p>

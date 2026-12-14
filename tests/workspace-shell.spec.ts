@@ -26,9 +26,10 @@ test("landing is functional and the integrated workspace opens only on request",
   await page.getByRole("button", { name: "關閉", exact: true }).click();
   await page.getByRole("button", { name: "新增工作", exact: true }).click();
   await page.getByLabel("工作名稱", { exact: true }).fill("新介面測試");
-  await page.getByLabel("工作名稱", { exact: true }).press("Enter");
+  await page.getByRole("button", { name: "儲存工作", exact: true }).click();
   await page
-    .getByRole("button", { name: "編輯工作 新介面測試", exact: true })
-    .click();
+    .getByRole("button", { name: "編輯甘特 新介面測試", exact: true })
+    .focus();
+  await page.keyboard.press("Enter");
   await expect(page.locator(".inline-task-editor")).toBeVisible();
 });

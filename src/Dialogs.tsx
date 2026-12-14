@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Trash2, X } from "lucide-react";
-import { priorities, statuses } from "./types";
+import { priorities, statuses, taskHealthStatuses } from "./types";
+import { differenceInCalendarDays, format } from "date-fns";
+import { rescheduleTask } from "./time";
 import type { Assignee, Project, Snapshot, Task } from "./types";
 import { newProject, projectCode, drStatuses } from "./project";
 import { childrenOf, taskProgress } from "./tasks";
@@ -50,6 +52,7 @@ export function TaskEditor({
   onClose,
   onSave,
   onDelete,
+  plotOnly = false,
 }: {
   task: Task;
   data: Snapshot;
@@ -57,6 +60,7 @@ export function TaskEditor({
   onClose(): void;
   onSave(task: Task): Promise<void>;
   onDelete(task: Task): Promise<void>;
+  plotOnly?: boolean;
 }) {
   const [draft, setDraft] = useState({
     title: task.title,
@@ -64,6 +68,9 @@ export function TaskEditor({
     assignee_id: task.assignee_id,
     status: task.status,
     priority: task.priority,
+    health_status: task.health_status ?? null,
+    project_id: task.project_id,
+    dueDate: format(new Date(task.planned_end), "yyyy-MM-dd"),
   });
   const [error, setError] = useState(""),
     [deleting, setDeleting] = useState(false);
@@ -89,7 +96,20 @@ export function TaskEditor({
             return;
           }
           try {
-            await onSave({ ...task, ...draft, title: draft.title.trim() });
+            const { dueDate, ...fields } = draft;
+            let value = { ...task, ...fields, title: draft.title.trim() };
+            if (plotOnly && task.parent_id) {
+              value = rescheduleTask(
+                value,
+                "end",
+                differenceInCalendarDays(
+                  new Date(`${dueDate}T12:00:00`),
+                  new Date(task.planned_end),
+                ),
+                true,
+              );
+            }
+            await onSave(value);
           } catch (e) {
             setError((e as Error).message);
           }
@@ -128,6 +148,79 @@ export function TaskEditor({
                 onChange={(id) => setDraft((d) => ({ ...d, assignee_id: id }))}
               />
             </div>
+            {plotOnly && !task.parent_id && (
+              <fieldset className="task-health-options">
+                <legend>主工作狀態</legend>
+                <p>獨立於專案狀態與完成進度；已完成時長條顯示 ✓。</p>
+                {[
+                  null,
+                  ...(Object.keys(taskHealthStatuses) as NonNullable<
+                    Task["health_status"]
+                  >[]),
+                ].map((value) => {
+                  const option = value
+                    ? taskHealthStatuses[value]
+                    : { symbol: "—", label: "未設定", color: "#96a79b" };
+                  return (
+                    <label
+                      key={value || "none"}
+                      className={`task-health-choice ${draft.health_status === value ? "selected" : ""}`}
+                      style={{ color: option.color }}
+                    >
+                      <input
+                        type="radio"
+                        name={`task-health-${task.id}`}
+                        checked={draft.health_status === value}
+                        onChange={() =>
+                          setDraft((d) => ({ ...d, health_status: value }))
+                        }
+                      />
+                      <span aria-hidden="true">{option.symbol}</span>
+                      {option.label}
+                    </label>
+                  );
+                })}
+              </fieldset>
+            )}
+            {plotOnly && task.parent_id && (
+              <label>
+                DUE DATE
+                <input
+                  type="date"
+                  required
+                  value={draft.dueDate}
+                  onChange={(e) =>
+                    setDraft((d) => ({ ...d, dueDate: e.target.value }))
+                  }
+                />
+              </label>
+            )}
+            {plotOnly && !task.parent_id && (
+              <label>
+                移至專案
+                <select
+                  aria-label="移至專案"
+                  value={draft.project_id || ""}
+                  onChange={(e) =>
+                    setDraft((d) => ({
+                      ...d,
+                      project_id: e.target.value || null,
+                    }))
+                  }
+                >
+                  <option value="">未分類</option>
+                  {data.projects
+                    .filter((p) => !p.archived || p.id === task.project_id)
+                    .map((p) => (
+                      <option key={p.id} value={p.id} disabled={p.archived}>
+                        {p.name}
+                        {p.archived ? "（已封存）" : ""}
+                      </option>
+                    ))}
+                </select>
+                <small>儲存時連同所有子任務一起移動，可由提示列復原。</small>
+              </label>
+            )}
             <div className="form-grid">
               <label>
                 工作狀態

@@ -46,7 +46,7 @@ export const cloudStore: Store = {
     const result = await Promise.all([
       readTable<Project>("projects", "created_at"),
       readTable<Assignee>("assignees", "created_at"),
-      readTable<Task>("tasks", "planned_start"),
+      readTable<Task>("tasks", "planned_end"),
       readTable<TaskUpdate>("task_updates", "created_at", false),
     ]);
     return {
@@ -203,6 +203,10 @@ export function createDemoStore(): Store {
       const parent = data.tasks.find((t) => t.id === task.parent_id);
       const saved = {
         ...task,
+        health_status:
+          task.health_status === undefined
+            ? (old?.health_status ?? null)
+            : task.health_status,
         project_id: parent
           ? parent.project_id
           : old

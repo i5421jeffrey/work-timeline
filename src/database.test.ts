@@ -98,6 +98,18 @@ beforeAll(async () => {
       "select progress,legacy_progress,notes,estimated_hours,actual_start is not null as actual_preserved from public.tasks where id='66666666-6666-4666-8666-666666666666'",
     )
   ).rows[0] as Record<string, unknown>;
+  await db.exec(
+    readFileSync(
+      new URL(
+        "../supabase/migrations/202612140001_task_health.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  expect(
+    (await db.query("select health_status from public.tasks")).rows[0],
+  ).toEqual({ health_status: null });
   await db.query(
     "delete from public.tasks where id='66666666-6666-4666-8666-666666666666'",
   );
@@ -207,6 +219,60 @@ describe.sequential(
         (await db.query("select * from public.task_updates")).rows,
       ).toHaveLength(3);
     });
+    it("persists independent task health, preserves it for old clients, and validates allowed values", async () => {
+      await save({
+        ...task,
+        status: "completed",
+        health_status: "solution_pending",
+      });
+      const saved = (
+        await db.query(
+          "select health_status,status,progress from public.tasks where id=$1",
+          [task.id],
+        )
+      ).rows[0];
+      expect(saved).toEqual({
+        health_status: "solution_pending",
+        status: "completed",
+        progress: 100,
+      });
+      expect(
+        (
+          await db.query(
+            "select dr_stage,dr_status from public.projects where id=$1",
+            [projectId],
+          )
+        ).rows[0],
+      ).toEqual({ dr_stage: 5, dr_status: 4 });
+      const { health_status: _health, ...legacy } = {
+        ...task,
+        status: "completed",
+      };
+      await db.query("select public.save_task($1::jsonb)", [
+        JSON.stringify(legacy),
+      ]);
+      expect(
+        (
+          await db.query("select health_status from public.tasks where id=$1", [
+            task.id,
+          ])
+        ).rows[0],
+      ).toEqual({ health_status: "solution_pending" });
+      await expect(
+        db.query(
+          "update public.tasks set health_status='invalid' where id=$1",
+          [task.id],
+        ),
+      ).rejects.toThrow();
+      await save({ ...task, health_status: null });
+      expect(
+        (
+          await db.query("select health_status from public.tasks where id=$1", [
+            task.id,
+          ])
+        ).rows[0],
+      ).toEqual({ health_status: null });
+    });
     it("hides all private data from another account and denies overwrites", async () => {
       await asUser(B);
       for (const table of ["projects", "assignees", "tasks", "task_updates"]) {
@@ -214,7 +280,9 @@ describe.sequential(
           (await db.query(`select * from public.${table}`)).rows,
         ).toHaveLength(0);
       }
-      await expect(save()).rejects.toThrow();
+      await expect(
+        save({ ...task, health_status: "blocked" }),
+      ).rejects.toThrow();
       await expect(
         db.query(
           "insert into public.projects(name,owner_id) values ('intrusion',$1)",
@@ -287,6 +355,9 @@ describe.sequential(
       expect(await root()).toEqual({ progress: 50, status: "in_progress" });
     });
     it("atomically moves all family members, guards stale undo and rejects standalone child moves", async () => {
+      await expect(
+        save({ ...childA, health_status: "on_track" }),
+      ).rejects.toThrow(/health/);
       await db.query(
         "insert into public.projects(id,name) values ($1,'Target')",
         [targetProject],

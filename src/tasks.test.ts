@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { newTask } from "./time";
+import { newTask, validateTask } from "./time";
+import { taskHealthStatuses } from "./types";
 import {
   childrenOf,
+  compareTaskDue,
   normalizeProgress,
   taskProgress,
   validateHierarchy,
@@ -10,6 +12,74 @@ import {
 import { createDemoStore } from "./store";
 
 describe("subtasks and calculated progress", () => {
+  it("sorts due dates, not starts, with deterministic ties and family boundaries", () => {
+    const root = { ...newTask(), id: "root", title: "Root" };
+    const later = {
+      ...newTask(),
+      id: "b",
+      title: "Later",
+      parent_id: root.id,
+      planned_start: "2026-01-01T00:00:00Z",
+      planned_end: "2026-01-20T00:00:00Z",
+    };
+    const sooner = {
+      ...newTask(),
+      id: "a",
+      title: "Sooner",
+      parent_id: root.id,
+      planned_start: "2026-01-10T00:00:00Z",
+      planned_end: "2026-01-15T00:00:00Z",
+    };
+    const tied = { ...sooner, id: "c" };
+    expect(
+      childrenOf([root, later, tied, sooner], root.id).map((t) => t.id),
+    ).toEqual(["a", "c", "b"]);
+    expect([later, sooner].sort(compareTaskDue)[0]).toBe(sooner);
+    expect(
+      compareTaskDue(
+        { ...sooner, id: "same" },
+        { ...sooner, id: "same", planned_end: "2026-01-15T08:00:00+08:00" },
+      ),
+    ).toBe(0);
+  });
+  it("keeps health independent of project, progress and completion, and rejects child health", async () => {
+    const store = createDemoStore();
+    const initial = await store.load();
+    const root = initial.tasks.find(
+      (t) => t.title === "確認系統導入範圍與需求",
+    )!;
+    expect(root.health_status).toBeNull();
+    for (const health of Object.keys(
+      taskHealthStatuses,
+    ) as (keyof typeof taskHealthStatuses)[]) {
+      await store.saveTask({ ...root, health_status: health });
+      const snapshot = await store.load();
+      expect(snapshot.projects).toEqual(initial.projects);
+      expect(snapshot.tasks.find((t) => t.id === root.id)).toMatchObject({
+        health_status: health,
+        progress: 0,
+        status: root.status,
+      });
+    }
+    await store.saveTask({
+      ...root,
+      health_status: "blocked",
+      status: "completed",
+    });
+    expect(
+      (await store.load()).tasks.find((t) => t.id === root.id),
+    ).toMatchObject({ health_status: "blocked", progress: 100 });
+    const child = initial.tasks.find((t) => t.parent_id)!;
+    expect(validateTask({ ...child, health_status: "on_track" })).toMatch(
+      /只有主工作/,
+    );
+    expect(
+      validateTask({
+        ...root,
+        health_status: "invalid" as typeof root.health_status,
+      }),
+    ).toMatch(/無效/);
+  });
   it("averages child completion, leaves project health and dates alone, never auto-closes", () => {
     const parent = {
       ...newTask(),

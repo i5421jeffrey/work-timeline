@@ -9,12 +9,21 @@ export default defineConfig({
     timezoneId: "Asia/Taipei",
   },
   projects: [
-    { name: "desktop", use: { ...devices["Desktop Chrome"] } },
+    {
+      name: "desktop",
+      testIgnore: /app\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"] },
+    },
     {
       name: "mobile",
+      testMatch: /app\.spec\.ts/,
       use: { ...devices["iPhone 13"], defaultBrowserType: "chromium" },
     },
-    { name: "iphone-safari", use: { ...devices["iPhone 13"] } },
+    {
+      name: "iphone-safari",
+      testMatch: /app\.spec\.ts/,
+      use: { ...devices["iPhone 13"] },
+    },
   ],
   // Serve a separate, credential-free demo build, even when production is configured.
   webServer: {

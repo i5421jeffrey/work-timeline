@@ -54,11 +54,8 @@
   background: #19231cf5;
 }
 @media (min-width: 701px) {
-  .hierarchical-gantt.list-collapsed {
+  .hierarchical-gantt {
     --task-list-width: 0px;
-  }
-  .hierarchical-gantt.list-collapsed .fixed-label {
-    display: none;
   }
   .task-list-underlay {
     background: #151e18;
@@ -115,6 +112,8 @@
   text-align: left;
   justify-content: flex-start;
   text-decoration: none;
+  display: flex;
+  align-items: center;
 }
 .plot-child-label.incomplete {
   color: #eef2ef;
@@ -127,9 +126,32 @@
   background: none;
   text-decoration: underline;
 }
-.plot-child-label > span {
+.plot-child-name {
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
+}
+.plot-child-name,
+.plot-child-toggle {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.plot-child-toggle {
+  width: 14px;
+  height: 24px;
+  flex: none;
+}
+.plot-child-name:hover,
+.plot-child-toggle:hover {
+  background: none;
+  color: inherit;
+}
+.plot-child-name:hover {
+  text-decoration: underline;
 }
 .plot-child-dot {
   width: 6px;
@@ -144,4 +166,61 @@
 .plot-add-child {
   color: #819c8a;
   font-size: 10px;
+}
+.task-health-symbol {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  flex: none;
+}
+.task-health-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.task-health-options legend {
+  font-size: 10px;
+  color: #a1b5a7;
+  margin-bottom: 6px;
+}
+.task-health-options p {
+  width: 100%;
+  font-size: 9px;
+  color: #8b9e91;
+  margin: 0 0 4px;
+}
+.task-popover .task-health-choice {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-direction: row;
+  padding: 6px 8px;
+  border: 1px solid #ffffff12;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.task-health-choice.selected {
+  border-color: currentColor;
+}
+.task-health-choice:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.task-popover .task-health-choice input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+}
+.plot-health-legend {
+  display: none;
+}
+@media (min-width: 701px) {
+  .plot-health-legend {
+    display: flex;
+  }
+  .task-status-legend {
+    display: none;
+  }
 }

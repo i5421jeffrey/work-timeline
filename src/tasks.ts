@@ -1,14 +1,11 @@
 import { getISOWeek, getISOWeekYear } from "date-fns";
 import type { Task } from "./types";
+export const compareTaskDue = (a: Task, b: Task) =>
+  Date.parse(a.planned_end) - Date.parse(b.planned_end) ||
+  a.id.localeCompare(b.id);
 
 export function childrenOf(tasks: Task[], id: string) {
-  return tasks
-    .filter((t) => t.parent_id === id)
-    .sort(
-      (a, b) =>
-        a.planned_start.localeCompare(b.planned_start) ||
-        a.id.localeCompare(b.id),
-    );
+  return tasks.filter((t) => t.parent_id === id).sort(compareTaskDue);
 }
 export function taskProgress(task: Task, tasks: Task[]): number {
   const children = childrenOf(tasks, task.id);
