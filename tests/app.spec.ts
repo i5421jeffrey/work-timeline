@@ -45,7 +45,12 @@ async function edit(page: Page, title: string) {
 }
 async function setStatus(page: Page, title: string, status: string) {
   const editor = await edit(page, title);
-  await editor.getByLabel("工作狀態", { exact: true }).selectOption(status);
+  await editor
+    .getByRole("radio", {
+      name: status === "completed" ? "已完成" : "執行中",
+      exact: true,
+    })
+    .check();
   await editor.getByRole("button", { name: "儲存工作" }).click();
   await expect(editor).toHaveCount(0);
 }
@@ -163,7 +168,7 @@ test("script expands into its desktop checklist and collapses cleanly", async ({
     .click();
   await expect(page.locator(".is-subtask")).toHaveCount(0);
 });
-test("new subtasks calculate progress and do not auto-close the parent", async ({
+test("new subtasks calculate progress and automatically complete/reopen the parent", async ({
   page,
 }) => {
   await add(page, "主任務");
@@ -172,22 +177,18 @@ test("new subtasks calculate progress and do not auto-close the parent", async (
   await setStatus(page, "步驟一", "completed");
   let editor = await edit(page, "主任務");
   await expect(editor.getByLabel("完成進度")).toHaveText("50%");
-  await expect(editor.getByLabel("工作狀態")).toHaveValue("not_started");
-  await expect(
-    editor.getByLabel("工作狀態").locator('option[value="completed"]'),
-  ).toBeDisabled();
+  await expect(editor.getByLabel("主工作狀態")).toContainText("尚未設定");
+  await expect(editor.getByRole("radio")).toHaveCount(0);
   await editor.getByRole("button", { name: "取消", exact: true }).click();
   await setStatus(page, "步驟二", "completed");
   editor = await edit(page, "主任務");
   await expect(editor.getByLabel("完成進度")).toHaveText("100%");
-  await expect(editor).toContainText("子任務已全數完成");
-  await expect(editor.getByLabel("工作狀態")).toHaveValue("not_started");
+  await expect(editor.getByLabel("主工作狀態")).toHaveText("✓ 已完成");
   await editor.getByRole("button", { name: "取消", exact: true }).click();
-  await setStatus(page, "主任務", "completed");
   await add(page, "步驟三", "主任務");
   editor = await edit(page, "主任務");
   await expect(editor.getByLabel("完成進度")).toHaveText("67%");
-  await expect(editor.getByLabel("工作狀態")).toHaveValue("in_progress");
+  await expect(editor.getByLabel("主工作狀態")).toContainText("尚未設定");
   await editor.getByRole("button", { name: "取消", exact: true }).click();
   const childEditor = await edit(page, "步驟三");
   await childEditor

@@ -287,9 +287,8 @@ test("compact plot children use completion dots and can toggle without opening a
   await expect(page.locator(".task-popover")).toHaveCount(0);
   await child(page, "確認參數").getByRole("checkbox").uncheck();
   const editor = await edit(page, "確認參數", true);
-  await expect(editor.getByLabel("工作狀態", { exact: true })).toHaveValue(
-    "not_started",
-  );
+  await expect(editor.getByLabel("工作狀態", { exact: true })).toHaveCount(0);
+  await expect(editor.getByRole("radio")).toHaveCount(5);
   await expect(editor.getByText("主工作狀態", { exact: true })).toHaveCount(0);
   await expect(
     page.locator(".is-subtask .task-bar,.schedule-trunk,.schedule-branch"),
@@ -341,9 +340,9 @@ test("independent parent health has colors, never changes project health, and su
   );
   const values = [
     ["順利進行", "◎", "rgb(69, 222, 196)"],
-    ["執行中／待成果", "○", "rgb(82, 168, 255)"],
+    ["執行中", "○", "rgb(82, 168, 255)"],
     ["方案待決", "△", "rgb(255, 178, 36)"],
-    ["無解法／無方向", "×", "rgb(255, 99, 105)"],
+    ["無方向", "×", "rgb(255, 99, 105)"],
   ];
   for (const [name, symbol, color] of values) {
     const editor = await edit(page, title);
@@ -363,9 +362,8 @@ test("independent parent health has colors, never changes project health, and su
     page.getByRole("button", { name: "專案 RCM", exact: true }),
   ).toContainText("DR2-1");
   let editor = await edit(page, title);
-  await editor
-    .getByLabel("工作狀態", { exact: true })
-    .selectOption("completed");
+  await expect(editor.getByLabel("工作狀態", { exact: true })).toHaveCount(0);
+  await editor.getByRole("radio", { name: "已完成", exact: true }).check();
   await editor.getByRole("button", { name: "儲存工作", exact: true }).click();
   await expect(
     parent(page, title).locator(".bar-text .lucide-check"),
@@ -375,20 +373,18 @@ test("independent parent health has colors, never changes project health, and su
   );
   editor = await edit(page, title);
   await expect(
-    editor.getByRole("radio", { name: "無解法／無方向", exact: true }),
+    editor.getByRole("radio", { name: "已完成", exact: true }),
   ).toBeChecked();
-  await editor
-    .getByLabel("工作狀態", { exact: true })
-    .selectOption("not_started");
+  await editor.getByRole("radio", { name: "無方向", exact: true }).check();
   await editor.getByRole("button", { name: "儲存工作", exact: true }).click();
   await expect(parent(page, title).locator(".task-health-symbol")).toHaveText(
     "×",
   );
   editor = await edit(page, title);
-  await editor.getByRole("radio", { name: "未設定", exact: true }).check();
+  await editor.getByRole("radio", { name: "順利進行", exact: true }).check();
   await editor.getByRole("button", { name: "儲存工作", exact: true }).click();
-  await expect(parent(page, title).locator(".task-health-symbol")).toHaveCount(
-    0,
+  await expect(parent(page, title).locator(".task-health-symbol")).toHaveText(
+    "◎",
   );
 });
 
@@ -467,16 +463,15 @@ test("keyboard and pointer scheduling still work and re-sort parents by due date
   expect(dates).toEqual([...dates].sort((a, b) => a - b));
 });
 
-test("parent progress stays automatic and completed children do not auto-close a parent", async ({
+test("parents automatically complete from children and reopen when a new child is added", async ({
   page,
 }) => {
   await page
     .getByRole("button", { name: "甘特展開子任務 編寫腳本", exact: true })
     .click();
   let editor = await edit(page, "編寫腳本");
-  await expect(
-    editor.getByLabel("工作狀態").locator('option[value="completed"]'),
-  ).toBeDisabled();
+  await expect(editor.getByRole("radio")).toHaveCount(0);
+  await expect(editor.getByLabel("主工作狀態")).toContainText("尚未設定");
   await editor.getByRole("button", { name: "取消", exact: true }).click();
   for (const name of ["確認參數", "確認異常流程", "畫出架構圖", "畫出完整分支"])
     await child(page, name).getByRole("checkbox").check();
@@ -484,24 +479,87 @@ test("parent progress stays automatic and completed children do not auto-close a
     "100%",
   );
   editor = await edit(page, "編寫腳本");
-  await expect(editor.getByLabel("工作狀態", { exact: true })).toHaveValue(
-    "in_progress",
-  );
-  await expect(editor).toContainText("子任務已全數完成");
-  await editor
-    .getByLabel("工作狀態", { exact: true })
-    .selectOption("completed");
-  await editor.getByRole("button", { name: "儲存工作", exact: true }).click();
+  await expect(editor.getByLabel("主工作狀態")).toHaveText("✓ 已完成");
+  await editor.getByRole("button", { name: "取消", exact: true }).click();
   await page
     .getByRole("button", { name: "甘特新增子任務 編寫腳本", exact: true })
     .click();
-  await page.getByRole("button", { name: "取消", exact: true }).click();
+  await page.getByRole("radio", { name: "執行中", exact: true }).check();
+  await page.getByRole("button", { name: "儲存工作", exact: true }).click();
   await expect(parent(page, "編寫腳本").locator(".bar-text")).toContainText(
     "86%",
   );
   editor = await edit(page, "編寫腳本");
-  await expect(editor.getByLabel("工作狀態", { exact: true })).toHaveValue(
-    "in_progress",
+  await expect(editor.getByLabel("主工作狀態")).toHaveText("○ 執行中");
+});
+
+test("parents use the worst unfinished state and completed blockers no longer affect the result", async ({
+  page,
+}) => {
+  await page
+    .getByRole("button", { name: "甘特展開子任務 編寫腳本", exact: true })
+    .click();
+  const setChildState = async (name: string, state: string) => {
+    const editor = await edit(page, name, true);
+    await expect(editor.getByLabel("工作狀態", { exact: true })).toHaveCount(0);
+    await editor.getByRole("radio", { name: state, exact: true }).check();
+    await editor.getByRole("button", { name: "儲存工作", exact: true }).click();
+  };
+  for (const name of ["確認參數", "確認異常流程", "畫出架構圖", "畫出完整分支"])
+    await setChildState(name, "順利進行");
+  await expect(
+    parent(page, "編寫腳本").locator(".task-health-symbol"),
+  ).toHaveText("◎");
+  for (const [state, symbol, color] of [
+    ["無方向", "×", "rgb(255, 99, 105)"],
+    ["方案待決", "△", "rgb(255, 178, 36)"],
+    ["執行中", "○", "rgb(82, 168, 255)"],
+    ["順利進行", "◎", "rgb(69, 222, 196)"],
+  ]) {
+    await setChildState("確認參數", state);
+    const symbolNode = parent(page, "編寫腳本").locator(".task-health-symbol");
+    await expect(symbolNode).toHaveText(symbol);
+    await expect(symbolNode).toHaveCSS("color", color);
+  }
+  await setChildState("確認參數", "無方向");
+  await child(page, "確認參數").getByRole("checkbox").check();
+  await expect(
+    parent(page, "編寫腳本").locator(".task-health-symbol"),
+  ).toHaveText("◎");
+  await child(page, "確認參數").getByRole("checkbox").uncheck();
+  await expect(
+    parent(page, "編寫腳本").locator(".task-health-symbol"),
+  ).toHaveText("×");
+  const editor = await edit(page, "編寫腳本");
+  await expect(editor.getByLabel("主工作狀態")).toHaveText("× 無方向");
+  await expect(editor.getByRole("radio")).toHaveCount(0);
+});
+
+test("deleting the last child restores manual state selection for its parent", async ({
+  page,
+}) => {
+  const title = "確認系統導入範圍與需求";
+  await page
+    .getByRole("button", { name: `甘特展開子任務 ${title}`, exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: `甘特新增子任務 ${title}`, exact: true })
+    .click();
+  await page.getByRole("radio", { name: "無方向", exact: true }).check();
+  await page.getByRole("button", { name: "儲存工作", exact: true }).click();
+  let editor = await edit(page, title);
+  await expect(editor.getByRole("radio")).toHaveCount(0);
+  await expect(editor.getByLabel("主工作狀態")).toHaveText("× 無方向");
+  await editor.getByRole("button", { name: "取消", exact: true }).click();
+  editor = await edit(page, "新子任務", true);
+  await editor.getByRole("button", { name: "刪除工作", exact: true }).click();
+  await editor.getByRole("button", { name: "確認刪除", exact: true }).click();
+  editor = await edit(page, title);
+  await expect(editor.getByRole("radio")).toHaveCount(5);
+  await editor.getByRole("radio", { name: "順利進行", exact: true }).check();
+  await editor.getByRole("button", { name: "儲存工作", exact: true }).click();
+  await expect(parent(page, title).locator(".task-health-symbol")).toHaveText(
+    "◎",
   );
 });
 

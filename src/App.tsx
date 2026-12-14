@@ -25,7 +25,7 @@ import ProjectEditor from "./ProjectEditor";
 import { Dialog, Manager } from "./Dialogs";
 import { cloudStore, createDemoStore, supabase } from "./store";
 import { newTask } from "./time";
-import { statuses, taskHealthStatuses } from "./types";
+import { taskHealthStatuses, taskStateOptions } from "./types";
 import { drStatuses, projectCode } from "./project";
 import { compareTaskDue, normalizeProgress } from "./tasks";
 import type { Assignee, Project, Snapshot, Store, Task } from "./types";
@@ -621,7 +621,7 @@ export default function App() {
             </span>
           </div>
           <div className="legend task-status-legend">
-            {Object.values(statuses).map((s) => (
+            {Object.values(taskStateOptions).map((s) => (
               <span key={s.label}>
                 <i style={{ background: s.color }} />
                 {s.label}
@@ -672,7 +672,7 @@ export default function App() {
               桌面只有甘特圖，已移除左側工作清單。所有主工作前都有箭頭，
               點開後可按「新增子任務」。新增工作直接開啟浮動編輯視窗，
               點長條或子任務文字也能編輯，按取消或 Esc 關閉。
-              點子任務圓點切換完成／尚未開始；期限在子任務編輯視窗內調整。
+              點子任務圓點切換完成，取消完成時恢復原先的未完成狀態；期限在子任務編輯視窗內調整。
               長條前的頭像可更換 OWNER；
               已完成顯示綠色實心點與青綠字，未完成顯示白色中空點與白字。
               專案請由側欄 DR 編碼旁的鉛筆編輯。
@@ -682,8 +682,7 @@ export default function App() {
               主工作開始與 DUE DATE 用長條及兩端拖曳調整。主工作與同組子任務各依
               DUE DATE 由近到遠排序， 子任務不顯示甘特線條。
               手機暫時沿用既有介面。主工作排程不會連動子任務。無子任務時：完成為
-              100%，其他為
-              0%；有子任務時自動平均。全數完成會提示結案，不自動完成主工作。
+              100%，其他為 0%；有子任務時自動平均，全數完成時主工作自動完成。
             </p>
             <h3>跨專案移動</h3>
             <p>
@@ -693,9 +692,11 @@ export default function App() {
             </p>
             <h3>主工作狀態</h3>
             <p>
-              每個主工作獨立設定 ◎ 順利進行、○ 執行中／待成果、△ 方案待決、 ×
-              無解法／無方向，以青綠／藍／黃／紅色顯示。未設定不推測，
-              已完成時改顯示青綠色 ✓；不連動專案健康狀態或完成進度。
+              主、子任務共用 ◎ 順利進行、○ 執行中、△ 方案待決、× 無方向與 ✓
+              已完成。 有子任務的主工作自動取未完成子任務中最差的狀態：× ＞ △ ＞
+              ○ ＞ ◎， 全部完成時顯示
+              ✓；無子任務才可手動選擇。不連動專案健康狀態，
+              舊資料未設定時不自動推測。
             </p>
             <h3>日期與 DR</h3>
             <p>

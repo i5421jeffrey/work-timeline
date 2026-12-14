@@ -1,12 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Trash2, X } from "lucide-react";
-import { priorities, statuses, taskHealthStatuses } from "./types";
+import { priorities, taskStateOptions } from "./types";
 import { differenceInCalendarDays, format } from "date-fns";
 import { rescheduleTask } from "./time";
 import type { Assignee, Project, Snapshot, Task } from "./types";
 import { newProject, projectCode, drStatuses } from "./project";
-import { childrenOf, taskProgress } from "./tasks";
+import {
+  applyTaskState,
+  childrenOf,
+  leafTaskState,
+  taskProgress,
+  taskState,
+} from "./tasks";
 import { Avatar, AvatarSettings, OwnerPicker } from "./Owner";
 import ProjectEditor from "./ProjectEditor";
 
@@ -66,9 +72,8 @@ export function TaskEditor({
     title: task.title,
     description: task.description,
     assignee_id: task.assignee_id,
-    status: task.status,
+    state: leafTaskState(task),
     priority: task.priority,
-    health_status: task.health_status ?? null,
     project_id: task.project_id,
     dueDate: format(new Date(task.planned_end), "yyyy-MM-dd"),
   });
@@ -76,7 +81,7 @@ export function TaskEditor({
     [deleting, setDeleting] = useState(false);
   const children = childrenOf(data.tasks, task.id),
     progress = taskProgress(task, data.tasks);
-  const incomplete = children.some((t) => t.status !== "completed");
+  const derivedState = taskState(task, data.tasks);
   return (
     <section
       className="inline-task-editor"
@@ -96,8 +101,10 @@ export function TaskEditor({
             return;
           }
           try {
-            const { dueDate, ...fields } = draft;
+            const { dueDate, state, ...fields } = draft;
             let value = { ...task, ...fields, title: draft.title.trim() };
+            if (!children.length && state && state !== leafTaskState(task))
+              value = applyTaskState(value, state);
             if (plotOnly && task.parent_id) {
               value = rescheduleTask(
                 value,
@@ -148,31 +155,50 @@ export function TaskEditor({
                 onChange={(id) => setDraft((d) => ({ ...d, assignee_id: id }))}
               />
             </div>
-            {plotOnly && !task.parent_id && (
+            {children.length > 0 ? (
+              <section className="task-state-derived">
+                <span>主工作狀態（自動）</span>
+                <output
+                  aria-label="主工作狀態"
+                  style={{
+                    color: derivedState
+                      ? taskStateOptions[derivedState].color
+                      : "#96a79b",
+                  }}
+                >
+                  {derivedState
+                    ? `${taskStateOptions[derivedState].symbol} ${taskStateOptions[derivedState].label}`
+                    : "— 尚未設定"}
+                </output>
+                <p>取未完成子任務的最差狀態；全部完成時，主工作自動完成。</p>
+                {!derivedState && (
+                  <p>部分未完成子任務尚未設定狀態，不自動推測。</p>
+                )}
+              </section>
+            ) : (
               <fieldset className="task-health-options">
-                <legend>主工作狀態</legend>
-                <p>獨立於專案狀態與完成進度；已完成時長條顯示 ✓。</p>
-                {[
-                  null,
-                  ...(Object.keys(taskHealthStatuses) as NonNullable<
-                    Task["health_status"]
-                  >[]),
-                ].map((value) => {
-                  const option = value
-                    ? taskHealthStatuses[value]
-                    : { symbol: "—", label: "未設定", color: "#96a79b" };
+                <legend>{task.parent_id ? "子任務狀態" : "主工作狀態"}</legend>
+                {!draft.state && (
+                  <p>尚未設定；請選擇狀態，不會推測舊資料的對應。</p>
+                )}
+                {(
+                  Object.keys(
+                    taskStateOptions,
+                  ) as (keyof typeof taskStateOptions)[]
+                ).map((value) => {
+                  const option = taskStateOptions[value];
                   return (
                     <label
                       key={value || "none"}
-                      className={`task-health-choice ${draft.health_status === value ? "selected" : ""}`}
+                      className={`task-health-choice ${draft.state === value ? "selected" : ""}`}
                       style={{ color: option.color }}
                     >
                       <input
                         type="radio"
                         name={`task-health-${task.id}`}
-                        checked={draft.health_status === value}
+                        checked={draft.state === value}
                         onChange={() =>
-                          setDraft((d) => ({ ...d, health_status: value }))
+                          setDraft((d) => ({ ...d, state: value }))
                         }
                       />
                       <span aria-hidden="true">{option.symbol}</span>
@@ -223,29 +249,6 @@ export function TaskEditor({
             )}
             <div className="form-grid">
               <label>
-                工作狀態
-                <select
-                  aria-label="工作狀態"
-                  value={draft.status}
-                  onChange={(e) =>
-                    setDraft((d) => ({
-                      ...d,
-                      status: e.target.value as Task["status"],
-                    }))
-                  }
-                >
-                  {Object.entries(statuses).map(([key, s]) => (
-                    <option
-                      key={key}
-                      value={key}
-                      disabled={key === "completed" && incomplete}
-                    >
-                      {s.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
                 優先級
                 <select
                   aria-label="優先級"
@@ -275,13 +278,6 @@ export function TaskEditor({
                 </small>
               )}
             </div>
-            {children.length > 0 &&
-              !incomplete &&
-              task.status !== "completed" && (
-                <p className="ready-to-close">
-                  子任務已全數完成，可將主工作標記完成。
-                </p>
-              )}
             {error && (
               <p role="alert" className="error">
                 {error}

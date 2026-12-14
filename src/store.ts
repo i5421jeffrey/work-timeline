@@ -213,9 +213,7 @@ export function createDemoStore(): Store {
             ? old.project_id
             : task.project_id,
         actual_start: old?.actual_start || null,
-        actual_end:
-          old?.actual_end ||
-          (task.status === "completed" ? new Date().toISOString() : null),
+        actual_end: old?.actual_end || null,
         notes: old?.notes || "",
         latest_update: old?.latest_update || "",
         estimated_hours: old?.estimated_hours || 0,
@@ -223,13 +221,13 @@ export function createDemoStore(): Store {
       };
       const hierarchyError = validateHierarchy(saved, data.tasks);
       if (hierarchyError) throw new Error(hierarchyError);
-      if (
-        saved.status === "completed" &&
-        childrenOf(data.tasks, saved.id).some((t) => t.status !== "completed")
-      )
-        throw new Error("請先完成所有子任務");
       data.tasks = [saved, ...data.tasks.filter((t) => t.id !== task.id)];
       data.tasks = normalizeProgress(data.tasks);
+      data.tasks = data.tasks.map((t) =>
+        t.status === "completed" && !t.actual_end
+          ? { ...t, actual_end: new Date().toISOString() }
+          : t,
+      );
       data.updates.unshift({
         id: crypto.randomUUID(),
         task_id: task.id,
@@ -241,7 +239,12 @@ export function createDemoStore(): Store {
       const ids = new Set([id, ...childrenOf(data.tasks, id).map((t) => t.id)]);
       data = {
         ...data,
-        tasks: normalizeProgress(data.tasks.filter((t) => !ids.has(t.id))),
+        tasks: normalizeProgress(data.tasks.filter((t) => !ids.has(t.id))).map(
+          (t) =>
+            t.status === "completed" && !t.actual_end
+              ? { ...t, actual_end: new Date().toISOString() }
+              : t,
+        ),
         updates: data.updates.filter((u) => !ids.has(u.task_id)),
       };
     },

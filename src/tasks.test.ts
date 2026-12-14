@@ -5,6 +5,10 @@ import {
   childrenOf,
   compareTaskDue,
   normalizeProgress,
+  applyTaskState,
+  statusForHealth,
+  taskState,
+  toggleTaskCompletion,
   taskProgress,
   validateHierarchy,
   weekLabel,
@@ -42,7 +46,7 @@ describe("subtasks and calculated progress", () => {
       ),
     ).toBe(0);
   });
-  it("keeps health independent of project, progress and completion, and rejects child health", async () => {
+  it("uses one state without changing project state and allows child state", async () => {
     const store = createDemoStore();
     const initial = await store.load();
     const root = initial.tasks.find(
@@ -58,7 +62,7 @@ describe("subtasks and calculated progress", () => {
       expect(snapshot.tasks.find((t) => t.id === root.id)).toMatchObject({
         health_status: health,
         progress: 0,
-        status: root.status,
+        status: statusForHealth(health),
       });
     }
     await store.saveTask({
@@ -70,9 +74,7 @@ describe("subtasks and calculated progress", () => {
       (await store.load()).tasks.find((t) => t.id === root.id),
     ).toMatchObject({ health_status: "blocked", progress: 100 });
     const child = initial.tasks.find((t) => t.parent_id)!;
-    expect(validateTask({ ...child, health_status: "on_track" })).toMatch(
-      /只有主工作/,
-    );
+    expect(validateTask({ ...child, health_status: "on_track" })).toBeNull();
     expect(
       validateTask({
         ...root,
@@ -80,7 +82,7 @@ describe("subtasks and calculated progress", () => {
       }),
     ).toMatch(/無效/);
   });
-  it("averages child completion, leaves project health and dates alone, never auto-closes", () => {
+  it("averages child completion, preserves dates and automatically completes/reopens parents", () => {
     const parent = {
       ...newTask(),
       title: "編寫腳本",
@@ -99,7 +101,7 @@ describe("subtasks and calculated progress", () => {
       ...children.map((t) => ({ ...t, status: "completed" as const })),
     ]);
     expect(allDone[0].progress).toBe(100);
-    expect(allDone[0].status).toBe("in_progress");
+    expect(allDone[0].status).toBe("completed");
     expect(allDone[0].planned_start).toBe(parent.planned_start);
     expect(allDone[0].planned_end).toBe(parent.planned_end);
     expect(taskProgress(parent, [parent])).toBe(0);
@@ -110,6 +112,56 @@ describe("subtasks and calculated progress", () => {
       normalizeProgress([{ ...parent, status: "completed" }, ...children])[0]
         .status,
     ).toBe("in_progress");
+  });
+  it("takes the worst unfinished child, all-on-track is on-track, and completed children are excluded", () => {
+    const root = { ...newTask(), title: "Parent" };
+    const a = { ...newTask(), title: "A", parent_id: root.id };
+    const b = { ...newTask(), title: "B", parent_id: root.id };
+    for (const health of Object.keys(
+      taskHealthStatuses,
+    ) as (keyof typeof taskHealthStatuses)[]) {
+      expect(
+        taskState(root, [
+          root,
+          applyTaskState(a, "on_track"),
+          applyTaskState(b, health),
+        ]),
+      ).toBe(health);
+    }
+    const doneBlocked = applyTaskState(
+      applyTaskState(b, "blocked"),
+      "completed",
+    );
+    expect(
+      taskState(root, [root, applyTaskState(a, "on_track"), doneBlocked]),
+    ).toBe("on_track");
+    expect(
+      taskState(root, [root, applyTaskState(a, "completed"), doneBlocked]),
+    ).toBe("completed");
+    expect(
+      taskState(root, [root, a, applyTaskState(b, "on_track")]),
+    ).toBeNull();
+    expect(taskState(root, [root, a, applyTaskState(b, "blocked")])).toBe(
+      "blocked",
+    );
+    expect(toggleTaskCompletion(doneBlocked)).toMatchObject({
+      status: "blocked",
+      health_status: "blocked",
+    });
+  });
+  it("never guesses legacy leaf state and does not confuse rounded 100% with completion", () => {
+    const root = { ...newTask(), title: "Parent", status: "waiting" as const };
+    expect(taskState(root, [root])).toBeNull();
+    const kids = Array.from({ length: 201 }, (_, index) =>
+      applyTaskState(
+        { ...newTask(), title: `${index}`, parent_id: root.id },
+        index === 0 ? "blocked" : "completed",
+      ),
+    );
+    const normalized = normalizeProgress([root, ...kids])[0];
+    expect(normalized.progress).toBe(100);
+    expect(normalized.status).toBe("blocked");
+    expect(normalized.health_status).toBe("blocked");
   });
   it("validates same-project direct children and prevents cycles/nesting", () => {
     const parent = { ...newTask(), title: "主工作", project_id: "project" };

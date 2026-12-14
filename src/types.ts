@@ -8,11 +8,16 @@ export const statuses = {
 export type Status = keyof typeof statuses;
 export const taskHealthStatuses = {
   on_track: { symbol: "◎", label: "順利進行", color: "#45dec4" },
-  in_progress: { symbol: "○", label: "執行中／待成果", color: "#52a8ff" },
+  in_progress: { symbol: "○", label: "執行中", color: "#52a8ff" },
   solution_pending: { symbol: "△", label: "方案待決", color: "#ffb224" },
-  blocked: { symbol: "×", label: "無解法／無方向", color: "#ff6369" },
+  blocked: { symbol: "×", label: "無方向", color: "#ff6369" },
 } as const;
 export type TaskHealthStatus = keyof typeof taskHealthStatuses;
+export const taskStateOptions = {
+  ...taskHealthStatuses,
+  completed: { symbol: "✓", label: "已完成", color: "#45dec4" },
+} as const;
+export type TaskState = keyof typeof taskStateOptions;
 export const priorities = {
   urgent: "緊急",
   high: "高",

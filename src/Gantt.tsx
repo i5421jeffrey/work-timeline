@@ -28,11 +28,17 @@ import {
   X,
 } from "lucide-react";
 import type { Snapshot, Task } from "./types";
-import { statuses, taskHealthStatuses } from "./types";
+import { taskStateOptions } from "./types";
 import { TaskEditor } from "./Dialogs";
 import { OwnerPicker } from "./Owner";
 import { drStatuses, projectCode } from "./project";
-import { childrenOf, taskProgress, weekLabel } from "./tasks";
+import {
+  childrenOf,
+  taskProgress,
+  taskState,
+  toggleTaskCompletion,
+  weekLabel,
+} from "./tasks";
 import {
   dateToX,
   DAYS,
@@ -524,8 +530,11 @@ export default function Gantt(props: Props) {
               shown = preview(task),
               x = dateToX(shown.planned_start, start, dayWidth),
               endX = dateToX(shown.planned_end, start, dayWidth);
-            const status = statuses[task.status],
-              project = projects.find((p) => p.id === task.project_id),
+            const resolvedState = taskState(task, data.tasks);
+            const status = resolvedState
+              ? taskStateOptions[resolvedState]
+              : { label: "未設定", color: "#a1a1a1" };
+            const project = projects.find((p) => p.id === task.project_id),
               children = childrenOf(data.tasks, task.id),
               progress = taskProgress(task, data.tasks),
               isChild = !!task.parent_id;
@@ -626,13 +635,10 @@ export default function Gantt(props: Props) {
                             aria-label={`完成子任務 ${task.title}`}
                             checked={task.status === "completed"}
                             disabled={busy || quickId === task.id}
-                            onChange={(e) => {
-                              void onSave({
-                                ...task,
-                                status: e.currentTarget.checked
-                                  ? "completed"
-                                  : "not_started",
-                              }).catch(() => {});
+                            onChange={() => {
+                              void onSave(toggleTaskCompletion(task)).catch(
+                                () => {},
+                              );
                             }}
                           />
                         ) : (
@@ -857,23 +863,30 @@ export default function Gantt(props: Props) {
                           aria-checked={task.status === "completed"}
                           disabled={busy || quickId === task.id}
                           onClick={() =>
-                            void onSave({
-                              ...task,
-                              status:
-                                task.status === "completed"
-                                  ? "not_started"
-                                  : "completed",
-                            }).catch(() => {})
+                            void onSave(toggleTaskCompletion(task)).catch(
+                              () => {},
+                            )
                           }
                         >
                           <i className="plot-child-dot" aria-hidden="true" />
                         </button>
                         <button
                           className="plot-child-name"
-                          aria-label={`編輯甘特子任務 ${task.title}，${task.status === "completed" ? "已完成" : "未完成"}`}
+                          aria-label={`編輯甘特子任務 ${task.title}，${status.label}`}
                           onClick={() => onSelect(task)}
                           disabled={busy || quickId === task.id}
                         >
+                          {resolvedState && resolvedState !== "completed" && (
+                            <span
+                              className="plot-child-state"
+                              title={taskStateOptions[resolvedState].label}
+                              style={{
+                                color: taskStateOptions[resolvedState].color,
+                              }}
+                            >
+                              {taskStateOptions[resolvedState].symbol}
+                            </span>
+                          )}
                           {task.title}
                         </button>
                       </div>
@@ -925,22 +938,19 @@ export default function Gantt(props: Props) {
                             }
                           />
                         ) : dimensions.desktop ? (
-                          !isChild && task.health_status ? (
+                          !isChild &&
+                          resolvedState &&
+                          resolvedState !== "completed" ? (
                             <span
                               className="task-health-symbol"
-                              data-health-status={task.health_status}
+                              data-health-status={resolvedState}
                               style={{
-                                color:
-                                  taskHealthStatuses[task.health_status].color,
+                                color: taskStateOptions[resolvedState].color,
                               }}
-                              aria-label={
-                                taskHealthStatuses[task.health_status].label
-                              }
-                              title={
-                                taskHealthStatuses[task.health_status].label
-                              }
+                              aria-label={taskStateOptions[resolvedState].label}
+                              title={taskStateOptions[resolvedState].label}
                             >
-                              {taskHealthStatuses[task.health_status].symbol}
+                              {taskStateOptions[resolvedState].symbol}
                             </span>
                           ) : null
                         ) : isOverdue(shown, now) ? (

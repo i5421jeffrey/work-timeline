@@ -189,6 +189,25 @@
   color: #8b9e91;
   margin: 0 0 4px;
 }
+.task-state-derived {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.task-state-derived > span,
+.task-state-derived p {
+  margin: 0;
+  font-size: 10px;
+  color: #96aa9d;
+}
+.task-state-derived output {
+  font-size: 13px;
+  font-weight: 500;
+}
+.plot-child-state {
+  flex: none;
+  font-size: 12px;
+}
 .task-popover .task-health-choice {
   position: relative;
   display: inline-flex;
