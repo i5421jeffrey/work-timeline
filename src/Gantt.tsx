@@ -6,7 +6,8 @@ import {
   useRef,
   useState,
 } from "react";
-import type { PointerEvent } from "react";
+import type { CSSProperties, PointerEvent, ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import {
   addDays,
@@ -44,6 +45,8 @@ import {
 const HEADER = 86;
 type Row = { kind: "task"; task: Task } | { kind: "add"; parent: Task };
 interface Props {
+  listOpen: boolean;
+  onOpenList(): void;
   tasks: Task[];
   data: Snapshot;
   now: Date;
@@ -81,6 +84,8 @@ export default function Gantt(props: Props) {
     following,
     setFollowing,
     busy,
+    listOpen,
+    onOpenList,
   } = props;
   const { projects, assignees } = data;
   const [editingId, setEditingId] = useState<string | null>(null),
@@ -91,10 +96,11 @@ export default function Gantt(props: Props) {
     setEditTab("task");
   };
   useEffect(() => {
+    if (quickId) onOpenList();
     const task = data.tasks.find((t) => t.id === quickId);
     if (task?.parent_id)
       setExpanded((previous) => new Set([...previous, task.parent_id!]));
-  }, [quickId, data.tasks]);
+  }, [quickId, data.tasks, onOpenList]);
   const rows = useMemo<Row[]>(
     () =>
       tasks
@@ -118,7 +124,7 @@ export default function Gantt(props: Props) {
   const [dimensions, setDimensions] = useState({
     width: 1000,
     height: 600,
-    left: 380,
+    left: matchMedia("(min-width: 701px)").matches && !listOpen ? 0 : 380,
     desktop: matchMedia("(min-width: 701px)").matches,
   });
   const layout = useMemo(() => {
@@ -204,21 +210,21 @@ export default function Gantt(props: Props) {
     if (index >= 0) virtualizer.scrollToIndex(index, { align: "auto" });
   }, [quickId, editingId, rows, virtualizer]);
   useLayoutEffect(() => {
-    const node = scroll.current!,
-      observer = new ResizeObserver(() =>
-        setDimensions({
-          width: node.clientWidth,
-          height: node.clientHeight,
-          desktop: matchMedia("(min-width: 701px)").matches,
-          left:
-            parseFloat(
-              getComputedStyle(node).getPropertyValue("--task-list-width"),
-            ) || 380,
-        }),
-      );
+    const node = scroll.current!;
+    const measure = () =>
+      setDimensions({
+        width: node.clientWidth,
+        height: node.clientHeight,
+        desktop: matchMedia("(min-width: 701px)").matches,
+        left: parseFloat(
+          getComputedStyle(node).getPropertyValue("--task-list-width"),
+        ),
+      });
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [listOpen]);
   const center = useCallback(() => {
     const node = scroll.current;
     if (!node) return;
@@ -234,7 +240,7 @@ export default function Gantt(props: Props) {
     else if (scroll.current) {
       const old = previous.current,
         half = (dimensions.width - dimensions.left) / 2,
-        days = (scroll.current.scrollLeft + half) / old.width;
+        days = (scrollX + half) / old.width;
       const date = addDays(new Date(old.start), Math.floor(days)),
         x = dateToX(date, start, dayWidth) + (days % 1) * dayWidth;
       target.current = Math.max(0, x - half);
@@ -325,7 +331,8 @@ export default function Gantt(props: Props) {
   }
   return (
     <div
-      className="gantt hierarchical-gantt"
+      className={`gantt hierarchical-gantt ${listOpen ? "list-expanded" : "list-collapsed"}`}
+      id="task-timeline"
       ref={scroll}
       role="region"
       aria-label="工作甘特圖，可水平與垂直捲動"
@@ -361,55 +368,59 @@ export default function Gantt(props: Props) {
             <span>DUE DATE</span>
             <span />
           </div>
-          {weeks.map((date) => (
-            <div
-              key={date.toISOString()}
-              className="week-cell"
-              style={{
-                left: dimensions.left + dateToX(date, start, dayWidth),
-                width: 7 * dayWidth,
-              }}
-            >
-              {weekLabel(date)}
-            </div>
-          ))}
-          {days.map((i) => {
-            const date = addDays(start, i);
-            return (
+          <div
+            className="calendar-clip"
+            style={{ left: dimensions.left + scrollX }}
+          >
+            {weeks.map((date) => (
               <div
-                key={i}
-                className="date-cell"
-                data-date={format(date, "yyyy-MM-dd")}
+                key={date.toISOString()}
+                className="week-cell"
                 style={{
-                  left: dimensions.left + i * dayWidth,
-                  width: dayWidth,
+                  left: dateToX(date, start, dayWidth) - scrollX,
+                  width: 7 * dayWidth,
                 }}
               >
-                {(dayWidth >= 40 ||
-                  date.getDate() === 1 ||
-                  date.getDay() === 1) && (
-                  <>
-                    <span>{format(date, dayWidth >= 40 ? "M月" : "M/d")}</span>
-                    <strong>
-                      {dayWidth >= 40 ? format(date, "d") : ""}{" "}
-                      <small>
-                        {dayWidth >= 65
-                          ? ["日", "一", "二", "三", "四", "五", "六"][
-                              date.getDay()
-                            ]
-                          : ""}
-                      </small>
-                    </strong>
-                  </>
-                )}
+                {weekLabel(date)}
               </div>
-            );
-          })}
-          <div
-            className="today-label"
-            style={{ left: dimensions.left + todayX }}
-          >
-            今天 {format(now, "MM/dd")}
+            ))}
+            {days.map((i) => {
+              const date = addDays(start, i);
+              return (
+                <div
+                  key={i}
+                  className="date-cell"
+                  data-date={format(date, "yyyy-MM-dd")}
+                  style={{
+                    left: i * dayWidth - scrollX,
+                    width: dayWidth,
+                  }}
+                >
+                  {(dayWidth >= 40 ||
+                    date.getDate() === 1 ||
+                    date.getDay() === 1) && (
+                    <>
+                      <span>
+                        {format(date, dayWidth >= 40 ? "M月" : "M/d")}
+                      </span>
+                      <strong>
+                        {dayWidth >= 40 ? format(date, "d") : ""}{" "}
+                        <small>
+                          {dayWidth >= 65
+                            ? ["日", "一", "二", "三", "四", "五", "六"][
+                                date.getDay()
+                              ]
+                            : ""}
+                        </small>
+                      </strong>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+            <div className="today-label" style={{ left: todayX - scrollX }}>
+              今天 {format(now, "MM/dd")}
+            </div>
           </div>
         </div>
         <div
@@ -421,6 +432,11 @@ export default function Gantt(props: Props) {
             ),
           }}
         >
+          <div
+            className="task-list-underlay"
+            aria-hidden="true"
+            style={{ left: scrollX, width: dimensions.left }}
+          />
           {days.map((i) => (
             <div
               key={i}
@@ -430,7 +446,10 @@ export default function Gantt(props: Props) {
           ))}
           <div
             className="today-line"
-            style={{ left: dimensions.left + todayX }}
+            style={{
+              left: dimensions.left + todayX,
+              visibility: todayX < scrollX ? "hidden" : "visible",
+            }}
           />
           {!rows.length && (
             <div
@@ -715,9 +734,14 @@ export default function Gantt(props: Props) {
                     </button>
                   </div>
                   {editingId === task.id && (
-                    <div
-                      className="inline-panel"
-                      style={{
+                    <TaskPopover
+                      desktop={dimensions.desktop}
+                      taskId={task.id}
+                      title={task.title}
+                      scroller={scroll.current}
+                      listWidth={dimensions.left}
+                      onClose={() => setEditingId(null)}
+                      mobileStyle={{
                         height: panelHeight,
                         top: above ? "auto" : item.size,
                         ...(above ? { bottom: item.size } : {}),
@@ -765,7 +789,7 @@ export default function Gantt(props: Props) {
                           }}
                         />
                       )}
-                    </div>
+                    </TaskPopover>
                   )}
                 </div>
                 {!checklist && (
@@ -778,6 +802,7 @@ export default function Gantt(props: Props) {
                         left: dimensions.left + x,
                         width: Math.max(endX - x, 24),
                         "--status": status.color,
+                        clipPath: `inset(-8px -8px -8px ${Math.max(0, scrollX - x)}px)`,
                       } as React.CSSProperties
                     }
                     onPointerDown={(e) => begin(e, task, "move")}
@@ -861,6 +886,7 @@ export default function Gantt(props: Props) {
                     style={{
                       left: dimensions.left + endX,
                       width: overrunWidth,
+                      clipPath: `inset(0 0 0 ${Math.max(0, scrollX - endX)}px)`,
                     }}
                   />
                 )}
@@ -870,6 +896,124 @@ export default function Gantt(props: Props) {
         </div>
       </div>
     </div>
+  );
+}
+function TaskPopover({
+  desktop,
+  taskId,
+  title,
+  scroller,
+  listWidth,
+  onClose,
+  mobileStyle,
+  children,
+}: {
+  desktop: boolean;
+  taskId: string;
+  title: string;
+  scroller: HTMLDivElement | null;
+  listWidth: number;
+  onClose(): void;
+  mobileStyle: CSSProperties;
+  children: ReactNode;
+}) {
+  const panel = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  const [position, setPosition] = useState<CSSProperties>({
+    visibility: "hidden",
+  });
+  useLayoutEffect(() => {
+    if (!desktop || !scroller) return;
+    const previousFocus = document.activeElement as HTMLElement | null;
+    const update = () => {
+      const row = Array.from(
+        scroller.querySelectorAll<HTMLElement>("[data-task-id]"),
+      ).find((node) => node.dataset.taskId === taskId);
+      if (!row) return;
+      const bounds = scroller.getBoundingClientRect();
+      const anchor = row.getBoundingClientRect();
+      const width = Math.min(380, window.innerWidth - 24);
+      const maxHeight = Math.min(530, window.innerHeight - 24);
+      const height = Math.min(
+        panel.current?.offsetHeight || maxHeight,
+        maxHeight,
+      );
+      const bar = row.querySelector(".task-bar")?.getBoundingClientRect();
+      const desiredLeft = listWidth
+        ? bounds.left + listWidth + 12
+        : Math.max(
+            bounds.left + 12,
+            Math.min(bar?.left ?? bounds.left, bounds.right - width - 12),
+          );
+      setPosition({
+        left: Math.max(
+          12,
+          Math.min(desiredLeft, window.innerWidth - width - 12),
+        ),
+        top: Math.max(
+          12,
+          Math.min(
+            Math.max(bounds.top + HEADER, anchor.top),
+            window.innerHeight - height - 12,
+          ),
+        ),
+        width,
+        maxHeight,
+      });
+    };
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        close.current();
+      }
+    };
+    update();
+    panel.current?.focus({ preventScroll: true });
+    const observer = new ResizeObserver(update);
+    if (panel.current) observer.observe(panel.current);
+    observer.observe(scroller);
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
+    document.addEventListener("keydown", keydown);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
+      document.removeEventListener("keydown", keydown);
+      if (previousFocus?.isConnected)
+        previousFocus.focus({ preventScroll: true });
+    };
+  }, [desktop, scroller, taskId, listWidth]);
+  if (!desktop)
+    return (
+      <div className="inline-panel" style={mobileStyle}>
+        {children}
+      </div>
+    );
+  return createPortal(
+    <div
+      ref={panel}
+      className="inline-panel task-popover"
+      role="dialog"
+      aria-label={`編輯工作 ${title}`}
+      tabIndex={-1}
+      style={position}
+    >
+      <header className="task-popover-header">
+        <strong>{title}</strong>
+        <button
+          className="icon-button"
+          aria-label="關閉工作編輯"
+          onClick={onClose}
+        >
+          <X size={16} />
+        </button>
+      </header>
+      {children}
+    </div>,
+    document.body,
   );
 }
 function ProjectMoveHandle({

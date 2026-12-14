@@ -10,6 +10,7 @@ test.beforeEach(async ({ page }, info) => {
   test.skip(info.project.name !== "desktop", "Desktop-only UI iteration");
   await page.clock.install({ time: new Date("2026-12-14T00:00:00+08:00") });
   await page.goto("/?workspace=1");
+  await page.getByRole("button", { name: "展開工作清單", exact: true }).click();
   await page
     .getByRole("button", { name: "展開子任務 編寫腳本", exact: true })
     .click();

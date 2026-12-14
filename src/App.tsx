@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./styles.css";
 import "./workspace-theme.css";
+import "./task-popover.css";
 import {
   Activity,
   ArrowDownToLine,
@@ -116,6 +117,8 @@ export default function App() {
     [now, setNow] = useState(new Date());
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [taskListOpen, setTaskListOpen] = useState(false);
+  const openTaskList = useCallback(() => setTaskListOpen(true), []);
   const [undo, setUndo] = useState<{
     id: string;
     from: string | null;
@@ -498,6 +501,19 @@ export default function App() {
           {projectButtons()}
         </nav>
         <div className="compact-toolbar chart-only-toolbar">
+          <button
+            className="icon-button task-list-toggle"
+            aria-label={taskListOpen ? "收合工作清單" : "展開工作清單"}
+            aria-expanded={taskListOpen}
+            aria-controls="task-timeline"
+            onClick={() => setTaskListOpen((open) => !open)}
+          >
+            {taskListOpen ? (
+              <PanelLeftClose size={17} />
+            ) : (
+              <PanelLeftOpen size={17} />
+            )}
+          </button>
           <span className="current-project">
             {project
               ? data.projects.find((p) => p.id === project)?.name || "未分類"
@@ -585,6 +601,8 @@ export default function App() {
             </div>
           ) : (
             <Gantt
+              listOpen={taskListOpen}
+              onOpenList={openTaskList}
               tasks={visible}
               data={data}
               now={now}
@@ -652,7 +670,8 @@ export default function App() {
             <p>
               桌面點箭頭展開子任務 Checklist，按「新增子任務」直接插入清單列。
               勾選完成，取消勾選恢復尚未開始；每列有獨立 OWNER 與 DUE DATE，
-              點日期可開啟日期選擇器。名稱、內容、其他狀態與優先級仍可用鉛筆編輯。
+              點日期可開啟日期選擇器。桌面工作清單預設收合，可按工具列按鈕展開。
+              點鉛筆或長條會在工作旁開啟浮動編輯視窗，按取消或 Esc 關閉。
             </p>
             <h3>排程與進度</h3>
             <p>

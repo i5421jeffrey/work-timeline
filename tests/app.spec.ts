@@ -4,10 +4,14 @@ import type { Page } from "@playwright/test";
 test.beforeEach(async ({ page }, info) => {
   await page.goto("/");
   await expect(page.getByRole("region", { name: /工作甘特圖/ })).toBeVisible();
-  if (info.project.name === "desktop")
+  if (info.project.name === "desktop") {
     await page
       .getByRole("button", { name: "展開工作空間", exact: true })
       .click();
+    await page
+      .getByRole("button", { name: "展開工作清單", exact: true })
+      .click();
+  }
 });
 const taskRow = (page: Page, title: string) =>
   page
@@ -345,9 +349,13 @@ test("mobile touch endpoint supports date adjustment while bar swipe stays scrol
 });
 test("crossing midnight moves the chart but preserves due dates", async ({
   page,
-}) => {
+}, info) => {
   await page.clock.install({ time: new Date("2026-12-10T23:59:50+08:00") });
   await page.reload();
+  if (info.project.name === "desktop")
+    await page
+      .getByRole("button", { name: "展開工作清單", exact: true })
+      .click();
   const row = taskRow(page, "確認系統導入範圍與需求"),
     bar = row.locator(".task-bar");
   await expect(bar).toBeVisible();

@@ -1,0 +1,77 @@
+.calendar-clip {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.task-list-underlay {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: #0a0a0a;
+  z-index: 1;
+}
+.hierarchical-gantt .task-row {
+  z-index: 2;
+}
+.hierarchical-gantt .task-row.is-editing {
+  z-index: 20;
+}
+.task-popover.inline-panel {
+  position: fixed;
+  height: auto;
+  overflow: auto;
+  z-index: 100;
+  border: 1px solid #ffffff20;
+  border-radius: 14px;
+  background: #19231c;
+  box-shadow:
+    0 18px 60px #0009,
+    0 0 0 1px #0003;
+  outline: none;
+}
+.task-popover-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px 4px;
+}
+.task-popover-header strong {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-popover .inline-task-editor {
+  border: 0;
+  border-radius: 0;
+}
+.task-popover .dialog-footer,
+.task-popover .inline-editor-actions {
+  background: #19231cf5;
+}
+@media (min-width: 701px) {
+  .hierarchical-gantt.list-collapsed {
+    --task-list-width: 0px;
+  }
+  .hierarchical-gantt.list-collapsed .fixed-label {
+    display: none;
+  }
+  .task-list-underlay {
+    background: #151e18;
+  }
+  .hierarchical-gantt .task-row.is-editing {
+    z-index: 2;
+  }
+}
+@media (max-width: 700px) {
+  .task-list-toggle {
+    display: none;
+  }
+}
+.hierarchical-gantt {
+  overflow-anchor: none;
+}
