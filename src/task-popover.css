@@ -221,8 +221,8 @@
     container: task-bar / inline-size;
   }
   .hierarchical-gantt .task-bar .bar-open {
-    right: 20px;
-    width: calc(100% - 20px);
+    right: 10px;
+    width: calc(100% - 10px);
   }
   .hierarchical-gantt .task-bar .bar-text {
     padding: 0 6px;
@@ -243,7 +243,7 @@
     text-align: right;
   }
   .hierarchical-gantt .task-bar .resize-handle.end {
-    width: 20px;
+    width: 10px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -254,6 +254,8 @@
     z-index: 10;
   }
   .hierarchical-gantt .task-bar .resize-handle.end svg {
+    width: 8px;
+    height: 12px;
     flex: none;
     pointer-events: none;
   }

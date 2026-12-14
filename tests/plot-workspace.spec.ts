@@ -70,7 +70,7 @@ test("end handle has its own space after progress on short and long bars and sup
   for (const row of [short, parent(page, "確認系統導入範圍與需求")]) {
     const pct = (await row.locator(".bar-text b").boundingBox())!;
     const grip = (await row.locator(".resize-handle.end").boundingBox())!;
-    expect(grip.width).toBe(20);
+    expect(grip.width).toBe(10);
     expect(pct.x + pct.width).toBeLessThanOrEqual(grip.x);
     expect(
       await row.locator(".resize-handle.end").evaluate((node) => {
@@ -100,7 +100,7 @@ test("end handle has its own space after progress on short and long bars and sup
   await expect(handle).toHaveAttribute("aria-valuenow", String(original));
   await page.getByRole("button", { name: "月", exact: true }).click();
   await expect(handle).toBeVisible();
-  expect((await handle.boundingBox())!.width).toBe(20);
+  expect((await handle.boundingBox())!.width).toBe(10);
 });
 
 test("sidebar no longer contains help or backup entries", async ({ page }) => {
