@@ -55,6 +55,74 @@ test("desktop has no left task list, toggle or hidden naming field", async ({
   expect(Math.abs(today.x - chart.x - chart.width / 2)).toBeLessThan(3);
 });
 
+test("end handle has its own space after progress on short and long bars and supports resizing", async ({
+  page,
+}) => {
+  const short = await add(page, "123");
+  const handle = short.getByRole("slider", {
+    name: "調整DUE DATE 123",
+    exact: true,
+  });
+  await expect(short.locator(".due-endpoint")).toHaveCount(0);
+  await expect(handle.locator(".lucide-arrow-right-from-line")).toHaveCount(1);
+  await expect(short.locator(".bar-task-title")).toBeVisible();
+  await expect(short.locator(".bar-text b")).toBeVisible();
+  for (const row of [short, parent(page, "確認系統導入範圍與需求")]) {
+    const pct = (await row.locator(".bar-text b").boundingBox())!;
+    const grip = (await row.locator(".resize-handle.end").boundingBox())!;
+    expect(grip.width).toBe(20);
+    expect(pct.x + pct.width).toBeLessThanOrEqual(grip.x);
+    expect(
+      await row.locator(".resize-handle.end").evaluate((node) => {
+        const box = node.getBoundingClientRect();
+        return (
+          document
+            .elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+            ?.closest(".resize-handle.end") === node
+        );
+      }),
+    ).toBe(true);
+  }
+  const original = Number(await handle.getAttribute("aria-valuenow"));
+  const box = (await handle.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 64, box.y + box.height / 2, {
+    steps: 8,
+  });
+  await page.mouse.up();
+  await expect(handle).toHaveAttribute(
+    "aria-valuenow",
+    String(original + 86400000),
+  );
+  await handle.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(handle).toHaveAttribute("aria-valuenow", String(original));
+  await page.getByRole("button", { name: "月", exact: true }).click();
+  await expect(handle).toBeVisible();
+  expect((await handle.boundingBox())!.width).toBe(20);
+});
+
+test("sidebar no longer contains help or backup entries", async ({ page }) => {
+  await page.getByRole("button", { name: "展開工作空間", exact: true }).click();
+  await expect(
+    page
+      .locator(".sidebar")
+      .getByRole("button", { name: "使用說明", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page
+      .locator(".sidebar")
+      .getByRole("button", { name: "匯出備份", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "專案管理", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "OWNER 管理", exact: true }),
+  ).toBeVisible();
+});
+
 test("parents are due-sorted, preserving children beneath their own parent", async ({
   page,
 }) => {

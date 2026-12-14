@@ -217,6 +217,74 @@
   display: none;
 }
 @media (min-width: 701px) {
+  .hierarchical-gantt .task-bar {
+    container: task-bar / inline-size;
+  }
+  .hierarchical-gantt .task-bar .bar-open {
+    right: 20px;
+    width: calc(100% - 20px);
+  }
+  .hierarchical-gantt .task-bar .bar-text {
+    padding: 0 6px;
+    gap: 4px;
+  }
+  .bar-task-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: left;
+  }
+  .hierarchical-gantt .task-bar .bar-text b {
+    flex: 0 0 30px;
+    width: 30px;
+    margin-left: auto;
+    padding: 0;
+    text-align: right;
+  }
+  .hierarchical-gantt .task-bar .resize-handle.end {
+    width: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-left: 1px solid #a79bdd55;
+    border-radius: 0 4px 4px 0;
+    background: #a79bdd0b;
+    color: #d5cfee;
+    z-index: 10;
+  }
+  .hierarchical-gantt .task-bar .resize-handle.end svg {
+    flex: none;
+    pointer-events: none;
+  }
+  .hierarchical-gantt .task-bar .resize-handle.end:hover,
+  .hierarchical-gantt .task-bar .resize-handle.end:focus-visible {
+    background: #a79bdd30;
+    outline: 1px solid #bfb4f0;
+    outline-offset: -1px;
+  }
+  @container task-bar (max-width: 90px) {
+    .hierarchical-gantt .task-bar .bar-text {
+      gap: 2px;
+      padding: 0 2px;
+    }
+    .hierarchical-gantt .task-bar .bar-text b {
+      flex-basis: auto;
+      width: auto;
+    }
+  }
+  @container task-bar (max-width: 54px) {
+    .hierarchical-gantt .task-bar .bar-text b {
+      display: none;
+    }
+  }
+  @container task-bar (max-width: 36px) {
+    .hierarchical-gantt .task-bar .bar-text {
+      visibility: hidden;
+    }
+  }
+}
+@media (min-width: 701px) {
   .plot-health-legend {
     display: flex;
   }

@@ -410,25 +410,6 @@ export default function App() {
           {projectButtons()}
         </div>
         <div className="sidebar-bottom">
-          <button
-            className="nav-button"
-            aria-label="使用說明"
-            title="使用說明"
-            onClick={() => setHelp(true)}
-          >
-            <CircleHelp size={16} />
-            使用說明
-          </button>
-          <button
-            className="nav-button"
-            aria-label="匯出備份"
-            title="匯出備份"
-            onClick={exportData}
-            disabled={loading}
-          >
-            <ArrowDownToLine size={16} />
-            匯出備份
-          </button>
           {supabase && (
             <button
               className="nav-button"

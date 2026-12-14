@@ -18,6 +18,7 @@ import {
 } from "date-fns";
 import {
   AlertTriangle,
+  ArrowRightFromLine,
   Check,
   ChevronDown,
   ChevronRight,
@@ -942,15 +943,17 @@ export default function Gantt(props: Props) {
                         ) : isOverdue(shown, now) ? (
                           <AlertTriangle size={12} />
                         ) : null}
-                        {task.title}
+                        <span className="bar-task-title">{task.title}</span>
                         <b>{progress}%</b>
                       </span>
                     </button>
-                    <span
-                      className="due-endpoint"
-                      title={`DUE DATE ${format(new Date(shown.planned_end), "yyyy-MM-dd")}`}
-                      aria-hidden="true"
-                    />
+                    {!dimensions.desktop && (
+                      <span
+                        className="due-endpoint"
+                        title={`DUE DATE ${format(new Date(shown.planned_end), "yyyy-MM-dd")}`}
+                        aria-hidden="true"
+                      />
+                    )}
                     {(["start", "end"] as const).map((mode) => (
                       <span
                         key={mode}
@@ -985,7 +988,11 @@ export default function Gantt(props: Props) {
                           );
                           if (changed !== task) void onReschedule(changed);
                         }}
-                      />
+                      >
+                        {dimensions.desktop && mode === "end" && (
+                          <ArrowRightFromLine size={14} aria-hidden="true" />
+                        )}
+                      </span>
                     ))}
                   </div>
                 )}
