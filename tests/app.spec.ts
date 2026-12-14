@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?workspace=1");
   await expect(page.getByRole("region", { name: /工作甘特圖/ })).toBeVisible();
 });
 const taskRow = (page: Page, title: string) =>
