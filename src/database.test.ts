@@ -110,6 +110,50 @@ beforeAll(async () => {
   expect(
     (await db.query("select health_status from public.tasks")).rows[0],
   ).toEqual({ health_status: null });
+  const migrationRoot = "88888888-8888-4888-8888-888888888888";
+  const migrationChild = "99999999-9999-4999-8999-999999999999";
+  await db.query(
+    "insert into public.tasks(id,owner_id,title,planned_start,planned_end,status,health_status,notes) values ($1,$2,'Migration parent','2026-01-01','2026-01-02','waiting','blocked','keep private notes')",
+    [migrationRoot, A],
+  );
+  await db.query(
+    "insert into public.tasks(id,owner_id,parent_id,title,planned_start,planned_end,status) values ($1,$2,$3,'Migration child','2026-01-01','2026-01-02','in_progress')",
+    [migrationChild, A, migrationRoot],
+  );
+  await db.exec(
+    readFileSync(
+      new URL(
+        "../supabase/migrations/202612140002_unified_task_state.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  expect(
+    (
+      await db.query(
+        "select status,health_status,notes,legacy_task_state from public.tasks where id=$1",
+        [migrationRoot],
+      )
+    ).rows[0],
+  ).toEqual({
+    status: "in_progress",
+    health_status: null,
+    notes: "keep private notes",
+    legacy_task_state: {
+      status: "waiting",
+      health_status: "blocked",
+      progress: 0,
+    },
+  });
+  expect(
+    (
+      await db.query("select health_status from public.tasks where id=$1", [
+        migrationChild,
+      ])
+    ).rows[0],
+  ).toEqual({ health_status: null });
+  await db.query("delete from public.tasks where id=$1", [migrationRoot]);
   await db.query(
     "delete from public.tasks where id='66666666-6666-4666-8666-666666666666'",
   );
@@ -328,7 +372,7 @@ describe.sequential(
         (await db.query("select * from public.task_updates")).rows,
       ).toHaveLength(0);
     });
-    it("computes parent progress on insert/update/delete and does not auto-complete", async () => {
+    it("computes parent progress, prevents manual overrides and automatically completes/reopens", async () => {
       await asUser(A);
       await save(familyRoot);
       await save(childA);
@@ -340,24 +384,124 @@ describe.sequential(
             [familyRoot.id],
           )
         ).rows[0];
-      expect(await root()).toEqual({ progress: 50, status: "not_started" });
+      expect(await root()).toEqual({ progress: 50, status: "in_progress" });
       await db.query("update public.tasks set progress=97 where id=$1", [
         familyRoot.id,
       ]);
       expect((await root()).progress).toBe(50);
-      await expect(
-        save({ ...familyRoot, status: "completed" }),
-      ).rejects.toThrow(/subtasks/);
+      await save({
+        ...familyRoot,
+        status: "completed",
+        health_status: "on_track",
+      });
+      expect(await root()).toEqual({ progress: 50, status: "in_progress" });
       await save({ ...childB, status: "completed" });
-      expect(await root()).toEqual({ progress: 100, status: "not_started" });
+      expect(await root()).toEqual({ progress: 100, status: "completed" });
       await save({ ...familyRoot, status: "completed" });
       await save({ ...childB, status: "in_progress" });
       expect(await root()).toEqual({ progress: 50, status: "in_progress" });
     });
+    it("derives the worst unfinished child, ignores completed children and updates on health-only edits and deletion", async () => {
+      const state = async () =>
+        (
+          await db.query(
+            "select health_status,status,progress from public.tasks where id=$1",
+            [familyRoot.id],
+          )
+        ).rows[0];
+      await save({
+        ...childA,
+        status: "in_progress",
+        health_status: "on_track",
+      });
+      for (const [health, status] of [
+        ["on_track", "in_progress"],
+        ["in_progress", "in_progress"],
+        ["solution_pending", "waiting"],
+        ["blocked", "blocked"],
+      ] as const) {
+        await save({ ...childB, status: "in_progress", health_status: health });
+        expect(await state()).toEqual({
+          health_status: health,
+          status,
+          progress: 0,
+        });
+      }
+      await save({
+        ...familyRoot,
+        status: "completed",
+        health_status: "on_track",
+      });
+      expect(await state()).toEqual({
+        health_status: "blocked",
+        status: "blocked",
+        progress: 0,
+      });
+      await save({ ...childB, status: "completed", health_status: "blocked" });
+      expect(await state()).toEqual({
+        health_status: "on_track",
+        status: "in_progress",
+        progress: 50,
+      });
+      await save({ ...childA, status: "completed", health_status: "on_track" });
+      expect(await state()).toEqual({
+        health_status: null,
+        status: "completed",
+        progress: 100,
+      });
+      await save({
+        ...childB,
+        status: "not_started",
+        health_status: "blocked",
+      });
+      expect(await state()).toEqual({
+        health_status: "blocked",
+        status: "blocked",
+        progress: 50,
+      });
+      await db.query(
+        "update public.tasks set health_status='solution_pending' where id=$1",
+        [childB.id],
+      );
+      expect(await state()).toEqual({
+        health_status: "solution_pending",
+        status: "waiting",
+        progress: 50,
+      });
+      await db.query("delete from public.tasks where id=$1", [childB.id]);
+      expect(await state()).toEqual({
+        health_status: null,
+        status: "completed",
+        progress: 100,
+      });
+      await save(childB);
+      expect(await state()).toEqual({
+        health_status: null,
+        status: "in_progress",
+        progress: 50,
+      });
+      await save({ ...childB, health_status: "blocked" });
+      expect(await state()).toEqual({
+        health_status: "blocked",
+        status: "blocked",
+        progress: 50,
+      });
+      await save({ ...childA, status: "in_progress", health_status: null });
+      expect(await state()).toEqual({
+        health_status: "blocked",
+        status: "blocked",
+        progress: 0,
+      });
+      await save({ ...childB, health_status: "on_track" });
+      expect(await state()).toEqual({
+        health_status: null,
+        status: "in_progress",
+        progress: 0,
+      });
+      await save(childA);
+      await save(childB);
+    });
     it("atomically moves all family members, guards stale undo and rejects standalone child moves", async () => {
-      await expect(
-        save({ ...childA, health_status: "on_track" }),
-      ).rejects.toThrow(/health/);
       await db.query(
         "insert into public.projects(id,name) values ($1,'Target')",
         [targetProject],
