@@ -19,6 +19,41 @@ export const taskStateOptions = {
 } as const;
 export type TaskState = keyof typeof taskStateOptions;
 export type DailyUrgency = "immediate" | "today";
+export type DeadlineChoice =
+  | "immediate"
+  | "asap"
+  | "today"
+  | "three_days"
+  | "this_week"
+  | "next_week"
+  | "inactive";
+export interface DailyPlan {
+  id: string;
+  dispatcher_id: string | null;
+  deadline_choice: DeadlineChoice;
+  due_at: string | null;
+  estimate_minutes: number | null;
+  remaining_minutes: number | null;
+  progress_percent: number;
+  completed_parts: number;
+  completed_segments: { at: string; minutes: number; percent: number }[];
+  paused: boolean;
+  started_at: string | null;
+  note: string;
+}
+export interface FixedOccurrence {
+  title: string;
+  date: string;
+  start_minute: number;
+  end_minute: number;
+  note: string;
+}
+export interface FixedEvent extends FixedOccurrence {
+  id: string;
+  weekdays: number[];
+  repeat_until: string | null;
+  exceptions: Record<string, FixedOccurrence | null>;
+}
 export const priorities = {
   urgent: "緊急",
   high: "高",
@@ -88,11 +123,20 @@ export interface Snapshot {
   assignees: Assignee[];
   tasks: Task[];
   updates: TaskUpdate[];
+  dailyPlans?: DailyPlan[];
+  fixedEvents?: FixedEvent[];
 }
 export interface Store {
   load(): Promise<Snapshot>;
   saveTask(task: Task, update?: string): Promise<void>;
   deleteTask(id: string): Promise<void>;
+  saveDailyPlan(
+    task: Task,
+    plan: DailyPlan,
+    updateTask?: boolean,
+  ): Promise<void>;
+  saveFixedEvent(event: FixedEvent, previous?: FixedEvent): Promise<void>;
+  deleteFixedEvent(id: string): Promise<void>;
   saveProject(project: Project): Promise<void>;
   saveAssignee(assignee: Assignee): Promise<void>;
   moveTaskProject(

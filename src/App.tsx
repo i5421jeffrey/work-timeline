@@ -5,6 +5,7 @@ import "./task-popover.css";
 import {
   Activity,
   ArrowDownToLine,
+  CalendarClock,
   CalendarDays,
   CircleHelp,
   Crosshair,
@@ -23,7 +24,10 @@ import {
 import { format, startOfDay, addDays } from "date-fns";
 import Gantt from "./Gantt";
 import DailyTasks from "./DailyTasks";
-import { newDailyTask, timelineTasks } from "./daily";
+import FixedEvents from "./FixedEvents";
+import { timelineTasks } from "./daily";
+import { dateKey } from "./planner";
+import type { Capacity } from "./planner";
 import ProjectEditor from "./ProjectEditor";
 import { Dialog, Manager } from "./Dialogs";
 import { cloudStore, createDemoStore, supabase } from "./store";
@@ -31,14 +35,7 @@ import { newTask } from "./time";
 import { taskHealthStatuses, taskStateOptions } from "./types";
 import { drStatuses, projectCode } from "./project";
 import { compareTaskDue, normalizeProgress } from "./tasks";
-import type {
-  Assignee,
-  DailyUrgency,
-  Project,
-  Snapshot,
-  Store,
-  Task,
-} from "./types";
+import type { Assignee, Project, Snapshot, Store, Task } from "./types";
 
 const empty: Snapshot = { projects: [], assignees: [], tasks: [], updates: [] };
 function Login({ onDemo }: { onDemo(): void }) {
@@ -129,8 +126,13 @@ export default function App() {
     [now, setNow] = useState(new Date());
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [view, setView] = useState<"timeline" | "daily">("timeline");
+  const [view, setView] = useState<"timeline" | "daily" | "fixed">("timeline");
   const [dailyFocusToken, setDailyFocusToken] = useState(0);
+  const [fixedFocusToken, setFixedFocusToken] = useState(0);
+  const [capacity, setCapacity] = useState<{
+    day: string;
+    caps: Capacity;
+  } | null>(null);
   const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
   const [undo, setUndo] = useState<{
     id: string;
@@ -185,6 +187,7 @@ export default function App() {
     setQuickId(null);
     setManager(null);
     setEditingProjectId(null);
+    setCapacity(null);
     setError("");
     setUndo(null);
     if (!demo && !user) {
@@ -285,42 +288,6 @@ export default function App() {
       return task;
     } catch {
       return null;
-    }
-  }
-  async function addDailyTask(
-    title: string,
-    urgency: DailyUrgency,
-    dueTime = "",
-    parent?: Task,
-  ): Promise<Task | null> {
-    const task = {
-      ...newDailyTask(title, urgency, new Date(), dueTime, parent),
-      assignee_id: parent
-        ? parent.assignee_id
-        : data.assignees.find((item) => item.kind === "self" && !item.archived)
-            ?.id || null,
-    };
-    try {
-      await mutate(() => store.saveTask(task));
-      return task;
-    } catch {
-      return null;
-    }
-  }
-  async function saveDailyTask(task: Task) {
-    const previous = data.tasks.find((item) => item.id === task.id);
-    if (!previous) throw new Error("工作不存在，請重新載入");
-    await mutate(() =>
-      store.saveTask({ ...task, project_id: previous.project_id }),
-    );
-    if (task.project_id !== previous.project_id) {
-      try {
-        await moveTask(task.id, task.project_id);
-      } catch (error) {
-        throw new Error(
-          `工作已儲存，但專案移動失敗：${(error as Error).message}`,
-        );
-      }
     }
   }
   async function moveTask(id: string, target: string | null) {
@@ -463,6 +430,16 @@ export default function App() {
           今日任務
         </button>
         <button
+          className={`nav-button ${view === "fixed" ? "active" : ""}`}
+          aria-label="固定行程"
+          title="固定行程"
+          disabled={busy}
+          onClick={() => setView("fixed")}
+        >
+          <CalendarClock size={16} />
+          固定行程
+        </button>
+        <button
           className="nav-button"
           aria-label="專案管理"
           title="專案管理"
@@ -529,7 +506,13 @@ export default function App() {
               <PanelLeftOpen size={18} />
             )}
           </button>
-          <h1>{view === "daily" ? "今日任務" : "工作時間軸"}</h1>
+          <h1>
+            {view === "daily"
+              ? "今日任務"
+              : view === "fixed"
+                ? "固定行程"
+                : "工作時間軸"}
+          </h1>
           {demo && (
             <button
               className="demo-indicator"
@@ -567,11 +550,17 @@ export default function App() {
             onClick={() =>
               view === "daily"
                 ? setDailyFocusToken((value) => value + 1)
-                : void addTask()
+                : view === "fixed"
+                  ? setFixedFocusToken((value) => value + 1)
+                  : void addTask()
             }
           >
             <Plus size={15} />
-            {view === "daily" ? "新增每日任務" : "新增工作"}
+            {view === "daily"
+              ? "新增每日任務"
+              : view === "fixed"
+                ? "新增固定行程"
+                : "新增工作"}
           </button>
         </header>
         {view === "timeline" && (
@@ -598,6 +587,27 @@ export default function App() {
             )}
             <span>{view === "timeline" ? "今日任務" : "專案時間軸"}</span>
           </button>
+          {view === "fixed" ? (
+            <button
+              className="view-switch"
+              aria-label="開啟今日任務清單"
+              disabled={busy}
+              onClick={() => setView("daily")}
+            >
+              <ListTodo size={14} />
+              <span>今日任務</span>
+            </button>
+          ) : (
+            <button
+              className="view-switch"
+              aria-label="開啟固定行程"
+              disabled={busy}
+              onClick={() => setView("fixed")}
+            >
+              <CalendarClock size={14} />
+              <span>固定行程</span>
+            </button>
+          )}
           {view === "timeline" && (
             <span className="current-project">
               {project
@@ -681,7 +691,7 @@ export default function App() {
             </button>
           </div>
         )}
-        <div className={view === "daily" ? "daily-wrap" : "timeline-wrap"}>
+        <div className={view === "timeline" ? "timeline-wrap" : "daily-wrap"}>
           {loading ? (
             <div className="loading-screen">
               <LoaderCircle className="spin" size={20} />
@@ -693,9 +703,24 @@ export default function App() {
               now={now}
               busy={busy}
               focusToken={dailyFocusToken}
-              onCreate={addDailyTask}
-              onSave={saveDailyTask}
+              caps={capacity?.day === dateKey(now) ? capacity.caps : {}}
+              onCaps={(caps) => setCapacity({ day: dateKey(now), caps })}
+              onSave={(task, plan, updateTask) =>
+                mutate(() => store.saveDailyPlan(task, plan, updateTask))
+              }
               onDelete={(task) => mutate(() => store.deleteTask(task.id))}
+            />
+          ) : view === "fixed" ? (
+            <FixedEvents
+              events={data.fixedEvents ?? []}
+              now={now}
+              busy={busy}
+              focusToken={fixedFocusToken}
+              onFocusHandled={() => setFixedFocusToken(0)}
+              onSave={(event, previous) =>
+                mutate(() => store.saveFixedEvent(event, previous))
+              }
+              onDelete={(id) => mutate(() => store.deleteFixedEvent(id))}
             />
           ) : (
             <Gantt

@@ -1,7 +1,9 @@
 import { createClient } from "@supabase/supabase-js";
-import { addDays, startOfDay } from "date-fns";
+import { addDays, format, startOfDay } from "date-fns";
 import type {
   Assignee,
+  DailyPlan,
+  FixedEvent,
   Project,
   Snapshot,
   Store,
@@ -12,6 +14,7 @@ import { newTask, validateTask } from "./time";
 import { newProject, validateProject } from "./project";
 import { childrenOf, normalizeProgress, validateHierarchy } from "./tasks";
 import { newDailyTask } from "./daily";
+import { defaultPlan, validateFixedEvent, validatePlan } from "./planner";
 
 const url = import.meta.env.VITE_SUPABASE_URL;
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
@@ -49,12 +52,16 @@ export const cloudStore: Store = {
       readTable<Assignee>("assignees", "created_at"),
       readTable<Task>("tasks", "planned_end"),
       readTable<TaskUpdate>("task_updates", "created_at", false),
+      readTable<DailyPlan>("daily_plans", "id"),
+      readTable<FixedEvent>("fixed_events", "date"),
     ]);
     return {
       projects: result[0],
       assignees: result[1],
       tasks: result[2],
       updates: result[3],
+      dailyPlans: result[4],
+      fixedEvents: result[5],
     };
   },
   async saveTask(task, update = "") {
@@ -68,6 +75,61 @@ export const cloudStore: Store = {
   },
   async deleteTask(id) {
     check((await supabase!.from("tasks").delete().eq("id", id)).error);
+  },
+  async saveDailyPlan(task, plan, updateTask = true) {
+    validatePlan(plan);
+    if (updateTask) {
+      const error = validateTask(task);
+      if (error) throw new Error(error);
+    }
+    check(
+      (
+        await supabase!.rpc("save_daily_plan", {
+          task_data: task,
+          plan_data: plan,
+          update_task: updateTask,
+        })
+      ).error,
+    );
+  },
+  async saveFixedEvent(event, previous) {
+    const rows = previous ? [event, previous] : [event];
+    rows.forEach(validateFixedEvent);
+    // Send only editable fields (not owner_id returned by select).
+    check(
+      (
+        await supabase!
+          .from("fixed_events")
+          .upsert(
+            rows.map(
+              ({
+                id,
+                title,
+                date,
+                start_minute,
+                end_minute,
+                note,
+                weekdays,
+                repeat_until,
+                exceptions,
+              }) => ({
+                id,
+                title,
+                date,
+                start_minute,
+                end_minute,
+                note,
+                weekdays,
+                repeat_until,
+                exceptions,
+              }),
+            ),
+          )
+      ).error,
+    );
+  },
+  async deleteFixedEvent(id) {
+    check((await supabase!.from("fixed_events").delete().eq("id", id)).error);
   },
   async saveProject(project) {
     const error = validateProject(project);
@@ -220,6 +282,29 @@ export function createDemoStore(): Store {
     },
   );
   data.tasks = settleDemoTasks(data.tasks, []);
+  data.dailyPlans = data.tasks
+    .filter((task) => task.task_kind === "daily" && task.status !== "completed")
+    .map((task, index) => {
+      const estimate = [15, 45, 60, 25][index % 4];
+      return {
+        ...defaultPlan(task),
+        estimate_minutes: estimate,
+        remaining_minutes: estimate,
+      };
+    });
+  data.fixedEvents = [
+    {
+      id: crypto.randomUUID(),
+      title: "設備例會（示範）",
+      date: format(today, "yyyy-MM-dd"),
+      start_minute: 900,
+      end_minute: 960,
+      note: "",
+      weekdays: [4],
+      repeat_until: null,
+      exceptions: {},
+    },
+  ];
   return {
     async load() {
       return structuredClone(data);
@@ -294,7 +379,42 @@ export function createDemoStore(): Store {
           data.tasks,
         ),
         updates: data.updates.filter((u) => !ids.has(u.task_id)),
+        dailyPlans: data.dailyPlans?.filter((plan) => !ids.has(plan.id)),
       };
+    },
+    async saveDailyPlan(task, plan, updateTask = true) {
+      validatePlan(plan);
+      if (task.task_kind !== "daily" || plan.id !== task.id)
+        throw new Error("僅適用每日任務");
+      if (
+        plan.dispatcher_id &&
+        !data.assignees.some((owner) => owner.id === plan.dispatcher_id)
+      )
+        throw new Error("找不到指派人");
+      if (updateTask) await this.saveTask(task);
+      if (
+        !data.tasks.some(
+          (item) => item.id === task.id && item.task_kind === "daily",
+        )
+      )
+        throw new Error("找不到每日任務");
+      data.dailyPlans = [
+        structuredClone(plan),
+        ...(data.dailyPlans ?? []).filter((item) => item.id !== plan.id),
+      ];
+    },
+    async saveFixedEvent(event, previous) {
+      const rows = previous ? [event, previous] : [event];
+      rows.forEach(validateFixedEvent);
+      data.fixedEvents = [
+        ...structuredClone(rows),
+        ...(data.fixedEvents ?? []).filter(
+          (item) => !rows.some((row) => row.id === item.id),
+        ),
+      ];
+    },
+    async deleteFixedEvent(id) {
+      data.fixedEvents = data.fixedEvents?.filter((event) => event.id !== id);
     },
     async saveProject(project) {
       const error = validateProject(
