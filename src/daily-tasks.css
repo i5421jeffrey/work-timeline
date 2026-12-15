@@ -1,0 +1,352 @@
+.view-switch {
+  border-radius: 18px;
+  padding: 5px 9px;
+  font-size: 10px;
+  color: #a5bbaa;
+  background: #ffffff04;
+}
+.daily-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.daily-view {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 22px;
+}
+.daily-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 0 18px;
+}
+.daily-heading h2 {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 0;
+  font-size: 20px;
+  font-weight: 550;
+}
+.daily-heading h2 span {
+  font-size: 11px;
+  font-weight: 400;
+  color: #90aa99;
+}
+.daily-heading p {
+  font-size: 11px;
+  color: #809789;
+  margin: 7px 0 0;
+}
+.daily-heading > small {
+  font-size: 10px;
+  color: #90aa99;
+}
+.daily-quick-add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px 140px auto;
+  align-items: center;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid #ffffff10;
+  border-radius: 12px;
+  background: #1b291f60;
+  margin-bottom: 18px;
+}
+.daily-quick-add input,
+.daily-quick-add select {
+  width: 100%;
+  font-size: 11px;
+}
+.daily-quick-time {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  color: #8da694;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.daily-quick-time input {
+  min-width: 0;
+}
+.daily-quick-add .primary {
+  font-size: 11px;
+}
+.daily-scroll {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding-bottom: 24px;
+}
+.daily-group {
+  margin: 0 0 16px;
+  border: 1px solid #ffffff0b;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #111a1450;
+}
+.daily-group h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  margin: 0;
+  font-size: 11px;
+  font-weight: 500;
+  color: #c0d0c5;
+}
+.daily-group h3 small {
+  font-size: 9px;
+  color: #718e7b;
+  font-weight: 400;
+  margin-left: 3px;
+}
+.daily-group-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #889fd5;
+}
+.daily-group-overdue .daily-group-dot {
+  background: #dc9295;
+}
+.daily-group-immediate .daily-group-dot {
+  background: #e5b377;
+}
+.daily-group-waiting .daily-group-dot {
+  background: #e0bc72;
+}
+.daily-group-completed .daily-group-dot {
+  background: #77c9ac;
+}
+.daily-row {
+  display: grid;
+  grid-template-columns: 18px 38px minmax(0, 1fr) 28px 112px;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 14px;
+  min-height: 56px;
+}
+.daily-row:hover {
+  background: #ffffff03;
+}
+.daily-expand {
+  width: 18px;
+  height: 24px;
+  padding: 0;
+}
+.daily-task-copy {
+  min-width: 0;
+}
+.daily-title {
+  display: block;
+  border: 0;
+  background: none;
+  padding: 2px 0;
+  max-width: 100%;
+  text-align: left;
+  font-size: 12px;
+  color: #d5e0d8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.daily-title:hover {
+  background: none;
+  text-decoration: underline;
+}
+.daily-task-meta {
+  display: flex;
+  gap: 9px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 5px;
+  font-size: 9px;
+  color: #789482;
+}
+.daily-urgent {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+  color: #dfb37f;
+}
+.daily-state-chip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 17px;
+  width: 34px;
+  min-height: 30px;
+  padding: 0;
+  background: #ffffff03;
+  border: 1px solid #ffffff0c;
+  border-radius: 8px;
+}
+.daily-state-chip.derived {
+  flex-direction: column;
+  gap: 1px;
+  border-color: transparent;
+  background: none;
+}
+.daily-state-chip small {
+  font-size: 7px;
+  line-height: 1;
+  color: #789482;
+}
+.daily-due {
+  font-family: var(--mono);
+  text-align: right;
+  font-size: 9px;
+  color: #91a99b;
+  font-variant-numeric: tabular-nums;
+}
+.daily-view .late {
+  color: #ef9a9d;
+}
+.daily-row.is-done .daily-title {
+  color: #77c9ac;
+}
+.daily-child {
+  min-height: 34px;
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+.daily-child .daily-title {
+  font-size: 11px;
+}
+.daily-child-indent {
+  height: 18px;
+  width: 1px;
+  background: #ffffff0e;
+  justify-self: center;
+}
+.daily-child .daily-state-chip {
+  min-height: 24px;
+  font-size: 14px;
+  border: 0;
+  background: none;
+}
+.daily-child-add {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 4px 14px 12px 80px;
+  color: #779583;
+}
+.daily-child-add input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  font-size: 10px;
+  padding: 5px 0;
+}
+.daily-child-add button {
+  font-size: 9px;
+  padding: 4px 7px;
+  background: #ffffff03;
+}
+.daily-group-empty,
+.daily-empty {
+  margin: 0;
+  padding: 0 14px 12px;
+  color: #678271;
+  font-size: 10px;
+}
+.daily-empty {
+  padding: 12px 0 20px;
+}
+.task-state-menu {
+  position: fixed;
+  z-index: 1100;
+  width: 200px;
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  padding: 6px;
+  background: #1a251e;
+  border: 1px solid #ffffff1a;
+  border-radius: 11px;
+  box-shadow: 0 14px 45px #0008;
+}
+.task-state-menu button {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  padding: 8px 10px;
+  font-size: 11px;
+  border: 0;
+  background: none;
+}
+.task-state-menu button > span {
+  width: 17px;
+  text-align: center;
+}
+.task-state-menu button:hover,
+.task-state-menu button[aria-selected="true"] {
+  background: #ffffff07;
+}
+.task-state-menu p {
+  color: #ff9c9f;
+  font-size: 10px;
+  padding: 0 8px;
+}
+@media (max-width: 700px) {
+  .view-switch {
+    width: 27px;
+    padding: 4px;
+  }
+  .view-switch > span {
+    display: none;
+  }
+  .daily-view {
+    padding: 0 10px;
+  }
+  .daily-heading h2 {
+    font-size: 17px;
+  }
+  .daily-heading p {
+    font-size: 9px;
+  }
+  .daily-quick-add {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    padding: 9px;
+    gap: 7px;
+  }
+  .daily-quick-title {
+    grid-column: 1/-1;
+  }
+  .daily-quick-add > button {
+    grid-column: 1/-1;
+  }
+  .daily-quick-time {
+    font-size: 9px;
+  }
+  .daily-row {
+    grid-template-columns: 14px 28px minmax(0, 1fr) 24px 70px;
+    gap: 5px;
+    padding-left: 7px;
+    padding-right: 7px;
+  }
+  .daily-title {
+    font-size: 11px;
+  }
+  .daily-due {
+    font-size: 8px;
+    white-space: normal;
+  }
+  .daily-state-chip {
+    width: 26px;
+    font-size: 15px;
+  }
+  .daily-task-meta {
+    gap: 5px;
+    font-size: 8px;
+  }
+  .daily-child-add {
+    margin-left: 56px;
+  }
+}

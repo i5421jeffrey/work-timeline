@@ -18,6 +18,7 @@ export const taskStateOptions = {
   completed: { symbol: "✓", label: "已完成", color: "#45dec4" },
 } as const;
 export type TaskState = keyof typeof taskStateOptions;
+export type DailyUrgency = "immediate" | "today";
 export const priorities = {
   urgent: "緊急",
   high: "高",
@@ -69,6 +70,12 @@ export interface Task {
   latest_update: string;
   notes: string;
   updated_at: string;
+  created_at: string;
+  completed_at: string | null;
+  task_kind: "project" | "daily";
+  daily_urgency: DailyUrgency | null;
+  show_on_timeline: boolean;
+  assigned_by: string;
 }
 export interface TaskUpdate {
   id: string;

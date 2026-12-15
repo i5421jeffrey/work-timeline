@@ -48,6 +48,20 @@ export function isOverdue(task: Task, now: Date) {
     new Date(task.planned_end).getTime() < now.getTime()
   );
 }
+export function setTaskDeadline(task: Task, value: string): Task {
+  const end = new Date(value).getTime();
+  if (!Number.isFinite(end)) throw new Error("請填寫有效的期限");
+  const start = Date.parse(task.planned_start),
+    previousEnd = Date.parse(task.planned_end);
+  return {
+    ...task,
+    planned_end: new Date(end).toISOString(),
+    planned_start:
+      end < start
+        ? new Date(start + end - previousEnd).toISOString()
+        : task.planned_start,
+  };
+}
 export function validateTask(task: Task): string | null {
   if (!task.title.trim()) return "請填寫工作名稱";
   if (
@@ -55,6 +69,18 @@ export function validateTask(task: Task): string | null {
     !Object.hasOwn(taskHealthStatuses, task.health_status)
   )
     return "主工作狀態無效";
+  const kind = task.task_kind ?? "project";
+  if (!["project", "daily"].includes(kind)) return "任務類型無效";
+  if (
+    kind === "daily" &&
+    !["immediate", "today"].includes(task.daily_urgency || "")
+  )
+    return "請選擇每日任務的急迫程度";
+  if (kind === "project" && task.daily_urgency != null)
+    return "專案工作不使用每日急迫程度";
+  if (kind === "project" && task.show_on_timeline === false)
+    return "專案工作須顯示於時間軸";
+  if ((task.assigned_by || "").length > 120) return "交辦人名稱請勿超過 120 字";
   const start = new Date(task.planned_start).getTime(),
     end = new Date(task.planned_end).getTime();
   if (!Number.isFinite(start) || !Number.isFinite(end))
@@ -110,5 +136,11 @@ export function newTask(): Task {
     latest_update: "",
     notes: "",
     updated_at: new Date().toISOString(),
+    created_at: new Date().toISOString(),
+    completed_at: null,
+    task_kind: "project",
+    daily_urgency: null,
+    show_on_timeline: true,
+    assigned_by: "",
   };
 }

@@ -11,7 +11,7 @@ export default defineConfig({
   projects: [
     {
       name: "desktop-webkit",
-      testMatch: /interaction-regression\.spec\.ts/,
+      testMatch: /(?:interaction-regression|daily-tasks)\.spec\.ts/,
       use: { browserName: "webkit", viewport: { width: 1280, height: 720 } },
     },
     {
@@ -21,12 +21,12 @@ export default defineConfig({
     },
     {
       name: "mobile",
-      testMatch: /app\.spec\.ts/,
+      testMatch: /(?:app|daily-tasks)\.spec\.ts/,
       use: { ...devices["iPhone 13"], defaultBrowserType: "chromium" },
     },
     {
       name: "iphone-safari",
-      testMatch: /app\.spec\.ts/,
+      testMatch: /(?:app|daily-tasks)\.spec\.ts/,
       use: { ...devices["iPhone 13"] },
     },
   ],

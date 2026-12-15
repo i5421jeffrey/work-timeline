@@ -11,6 +11,7 @@ import type {
 import { newTask, validateTask } from "./time";
 import { newProject, validateProject } from "./project";
 import { childrenOf, normalizeProgress, validateHierarchy } from "./tasks";
+import { newDailyTask } from "./daily";
 
 const url = import.meta.env.VITE_SUPABASE_URL;
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
@@ -189,20 +190,59 @@ export function createDemoStore(): Store {
               : "not_started",
     });
   });
-  data.tasks = normalizeProgress(data.tasks);
+  const immediate = {
+    ...newDailyTask("確認設備異常回報", "immediate", today, "17:00"),
+    assignee_id: assignees[0].id,
+    assigned_by: "現場同事",
+    health_status: "in_progress" as const,
+  };
+  const daily = {
+    ...newDailyTask("整理今日交辦資料", "today", today),
+    assignee_id: assignees[0].id,
+    assigned_by: "主管",
+  };
+  data.tasks.push(
+    immediate,
+    daily,
+    {
+      ...newDailyTask("收集資料", "today", today, "", daily),
+      status: "completed",
+      health_status: "on_track",
+    },
+    {
+      ...newDailyTask("彙整重點", "today", today, "", daily),
+      health_status: "in_progress",
+    },
+    {
+      ...newDailyTask("跟進昨日臨時交辦", "today", addDays(today, -1), "17:00"),
+      health_status: "solution_pending",
+      assigned_by: "主管",
+    },
+  );
+  data.tasks = settleDemoTasks(data.tasks, []);
   return {
     async load() {
       return structuredClone(data);
     },
     async saveTask(task, update = "") {
-      const error = validateTask(task);
-      if (error) throw new Error(error);
       const old = data.tasks.find((t) => t.id === task.id);
       if (old && old.parent_id !== task.parent_id)
         throw new Error("不能變更子任務的主工作");
       const parent = data.tasks.find((t) => t.id === task.parent_id);
       const saved = {
         ...task,
+        task_kind:
+          parent?.task_kind || task.task_kind || old?.task_kind || "project",
+        daily_urgency: parent
+          ? parent.daily_urgency
+          : (task.daily_urgency ?? old?.daily_urgency ?? null),
+        show_on_timeline: parent
+          ? parent.show_on_timeline
+          : (task.show_on_timeline ?? old?.show_on_timeline ?? true),
+        assigned_by: parent
+          ? parent.assigned_by
+          : (task.assigned_by ?? old?.assigned_by ?? ""),
+        created_at: old?.created_at || new Date().toISOString(),
         health_status:
           task.health_status === undefined
             ? (old?.health_status ?? null)
@@ -219,15 +259,25 @@ export function createDemoStore(): Store {
         estimated_hours: old?.estimated_hours || 0,
         updated_at: new Date().toISOString(),
       };
+      if (old && saved.task_kind !== old.task_kind)
+        throw new Error("任務類型不能變更，請使用時間軸顯示或專案歸屬設定");
+      const error = validateTask(saved);
+      if (error) throw new Error(error);
       const hierarchyError = validateHierarchy(saved, data.tasks);
       if (hierarchyError) throw new Error(hierarchyError);
-      data.tasks = [saved, ...data.tasks.filter((t) => t.id !== task.id)];
-      data.tasks = normalizeProgress(data.tasks);
-      data.tasks = data.tasks.map((t) =>
-        t.status === "completed" && !t.actual_end
-          ? { ...t, actual_end: new Date().toISOString() }
-          : t,
+      const next = [saved, ...data.tasks.filter((t) => t.id !== task.id)].map(
+        (t) =>
+          t.parent_id === saved.id
+            ? {
+                ...t,
+                task_kind: saved.task_kind,
+                daily_urgency: saved.daily_urgency,
+                show_on_timeline: saved.show_on_timeline,
+                assigned_by: saved.assigned_by,
+              }
+            : t,
       );
+      data.tasks = settleDemoTasks(next, data.tasks);
       data.updates.unshift({
         id: crypto.randomUUID(),
         task_id: task.id,
@@ -239,11 +289,9 @@ export function createDemoStore(): Store {
       const ids = new Set([id, ...childrenOf(data.tasks, id).map((t) => t.id)]);
       data = {
         ...data,
-        tasks: normalizeProgress(data.tasks.filter((t) => !ids.has(t.id))).map(
-          (t) =>
-            t.status === "completed" && !t.actual_end
-              ? { ...t, actual_end: new Date().toISOString() }
-              : t,
+        tasks: settleDemoTasks(
+          data.tasks.filter((t) => !ids.has(t.id)),
+          data.tasks,
         ),
         updates: data.updates.filter((u) => !ids.has(u.task_id)),
       };
@@ -287,4 +335,28 @@ export function createDemoStore(): Store {
       );
     },
   };
+}
+
+function settleDemoTasks(tasks: Task[], before: Task[]): Task[] {
+  const previous = new Map(before.map((task) => [task.id, task]));
+  const now = new Date().toISOString();
+  return normalizeProgress(tasks).map((task) => {
+    const old = previous.get(task.id);
+    const changed =
+      old &&
+      (old.status !== task.status ||
+        old.health_status !== task.health_status ||
+        old.progress !== task.progress);
+    return {
+      ...task,
+      updated_at: changed ? now : task.updated_at,
+      completed_at:
+        task.status === "completed"
+          ? old?.status === "completed"
+            ? old.completed_at
+            : now
+          : null,
+      actual_end: task.actual_end || (task.status === "completed" ? now : null),
+    };
+  });
 }

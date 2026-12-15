@@ -1029,7 +1029,7 @@ export default function Gantt(props: Props) {
     </div>
   );
 }
-function TaskPopover({
+export function TaskPopover({
   desktop,
   taskId,
   title,
@@ -1038,6 +1038,7 @@ function TaskPopover({
   onClose,
   mobileStyle,
   children,
+  headerOffset = HEADER,
 }: {
   desktop: boolean;
   taskId: string;
@@ -1047,6 +1048,7 @@ function TaskPopover({
   onClose(): void;
   mobileStyle: CSSProperties;
   children: ReactNode;
+  headerOffset?: number;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
@@ -1071,7 +1073,7 @@ function TaskPopover({
         maxHeight,
       );
       const bar = row
-        .querySelector(".plot-child-label, .task-bar")
+        .querySelector(".plot-child-label, .task-bar, .daily-title")
         ?.getBoundingClientRect();
       const desiredLeft = listWidth
         ? bounds.left + listWidth + 12
@@ -1087,7 +1089,7 @@ function TaskPopover({
         top: Math.max(
           12,
           Math.min(
-            Math.max(bounds.top + HEADER, anchor.top),
+            Math.max(bounds.top + headerOffset, anchor.top),
             window.innerHeight - height - 12,
           ),
         ),
@@ -1120,7 +1122,7 @@ function TaskPopover({
       if (previousFocus?.isConnected)
         previousFocus.focus({ preventScroll: true });
     };
-  }, [desktop, scroller, taskId, listWidth]);
+  }, [desktop, scroller, taskId, listWidth, headerOffset]);
   if (!desktop)
     return (
       <div className="inline-panel" style={mobileStyle}>

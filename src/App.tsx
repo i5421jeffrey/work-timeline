@@ -10,6 +10,7 @@ import {
   Crosshair,
   FolderKanban,
   LoaderCircle,
+  ListTodo,
   LogOut,
   Minus,
   PanelLeftClose,
@@ -21,6 +22,8 @@ import {
 } from "lucide-react";
 import { format, startOfDay, addDays } from "date-fns";
 import Gantt from "./Gantt";
+import DailyTasks from "./DailyTasks";
+import { newDailyTask, timelineTasks } from "./daily";
 import ProjectEditor from "./ProjectEditor";
 import { Dialog, Manager } from "./Dialogs";
 import { cloudStore, createDemoStore, supabase } from "./store";
@@ -28,7 +31,14 @@ import { newTask } from "./time";
 import { taskHealthStatuses, taskStateOptions } from "./types";
 import { drStatuses, projectCode } from "./project";
 import { compareTaskDue, normalizeProgress } from "./tasks";
-import type { Assignee, Project, Snapshot, Store, Task } from "./types";
+import type {
+  Assignee,
+  DailyUrgency,
+  Project,
+  Snapshot,
+  Store,
+  Task,
+} from "./types";
 
 const empty: Snapshot = { projects: [], assignees: [], tasks: [], updates: [] };
 function Login({ onDemo }: { onDemo(): void }) {
@@ -119,6 +129,8 @@ export default function App() {
     [now, setNow] = useState(new Date());
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [view, setView] = useState<"timeline" | "daily">("timeline");
+  const [dailyFocusToken, setDailyFocusToken] = useState(0);
   const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
   const [undo, setUndo] = useState<{
     id: string;
@@ -217,7 +229,7 @@ export default function App() {
   }
   const visible = useMemo(
     () =>
-      data.tasks
+      timelineTasks(data.tasks)
         .filter(
           (t) =>
             !project ||
@@ -232,6 +244,14 @@ export default function App() {
     const start = startOfDay(new Date()),
       task = {
         ...newTask(),
+        ...(parent
+          ? {
+              task_kind: parent.task_kind,
+              daily_urgency: parent.daily_urgency,
+              show_on_timeline: parent.show_on_timeline,
+              assigned_by: parent.assigned_by,
+            }
+          : {}),
         title: parent ? "新子任務" : "新工作",
         parent_id: parent?.id || null,
         project_id: parent
@@ -243,8 +263,14 @@ export default function App() {
           parent?.assignee_id ||
           data.assignees.find((a) => a.kind === "self" && !a.archived)?.id ||
           null,
-        planned_start: start.toISOString(),
-        planned_end: addDays(start, 1).toISOString(),
+        planned_start:
+          parent?.task_kind === "daily"
+            ? parent.planned_start
+            : start.toISOString(),
+        planned_end:
+          parent?.task_kind === "daily"
+            ? parent.planned_end
+            : addDays(start, 1).toISOString(),
       };
     try {
       await mutate(() => store.saveTask(task));
@@ -259,6 +285,42 @@ export default function App() {
       return task;
     } catch {
       return null;
+    }
+  }
+  async function addDailyTask(
+    title: string,
+    urgency: DailyUrgency,
+    dueTime = "",
+    parent?: Task,
+  ): Promise<Task | null> {
+    const task = {
+      ...newDailyTask(title, urgency, new Date(), dueTime, parent),
+      assignee_id: parent
+        ? parent.assignee_id
+        : data.assignees.find((item) => item.kind === "self" && !item.archived)
+            ?.id || null,
+    };
+    try {
+      await mutate(() => store.saveTask(task));
+      return task;
+    } catch {
+      return null;
+    }
+  }
+  async function saveDailyTask(task: Task) {
+    const previous = data.tasks.find((item) => item.id === task.id);
+    if (!previous) throw new Error("工作不存在，請重新載入");
+    await mutate(() =>
+      store.saveTask({ ...task, project_id: previous.project_id }),
+    );
+    if (task.project_id !== previous.project_id) {
+      try {
+        await moveTask(task.id, task.project_id);
+      } catch (error) {
+        throw new Error(
+          `工作已儲存，但專案移動失敗：${(error as Error).message}`,
+        );
+      }
     }
   }
   async function moveTask(id: string, target: string | null) {
@@ -305,7 +367,10 @@ export default function App() {
           className={`nav-button project-nav ${project === "__none__" ? "selected" : ""} ${dropTarget === "__none__" ? "drop-target" : ""}`}
           data-project-drop="__none__"
           aria-label="專案 未分類"
-          onClick={() => setProject(project === "__none__" ? "" : "__none__")}
+          onClick={() => {
+            setView("timeline");
+            setProject(project === "__none__" ? "" : "__none__");
+          }}
         >
           未分類
         </button>
@@ -317,7 +382,10 @@ export default function App() {
                 className={`nav-button project-nav ${project === p.id ? "selected" : ""} ${dropTarget === p.id ? "drop-target" : ""}`}
                 data-project-drop={p.id}
                 aria-label={`專案 ${p.name}`}
-                onClick={() => setProject(project === p.id ? "" : p.id)}
+                onClick={() => {
+                  setView("timeline");
+                  setProject(project === p.id ? "" : p.id);
+                }}
               >
                 <i className="project-square" style={{ background: p.color }} />
                 <span className="project-name">{p.name}</span>
@@ -370,13 +438,29 @@ export default function App() {
           <span>Work Timeline</span>
         </a>
         <button
-          className={`nav-button ${!project ? "active" : ""}`}
+          className={`nav-button ${view === "timeline" && !project ? "active" : ""}`}
           aria-label="全部工作"
           title="全部工作"
-          onClick={() => setProject("")}
+          onClick={() => {
+            setView("timeline");
+            setProject("");
+          }}
         >
           <CalendarDays size={16} />
-          全部工作<span>{data.tasks.filter((t) => !t.parent_id).length}</span>
+          全部工作
+          <span>
+            {timelineTasks(data.tasks).filter((t) => !t.parent_id).length}
+          </span>
+        </button>
+        <button
+          className={`nav-button ${view === "daily" ? "active" : ""}`}
+          aria-label="今日任務"
+          title="今日任務"
+          disabled={busy}
+          onClick={() => setView("daily")}
+        >
+          <ListTodo size={16} />
+          今日任務
         </button>
         <button
           className="nav-button"
@@ -445,7 +529,7 @@ export default function App() {
               <PanelLeftOpen size={18} />
             )}
           </button>
-          <h1>工作時間軸</h1>
+          <h1>{view === "daily" ? "今日任務" : "工作時間軸"}</h1>
           {demo && (
             <button
               className="demo-indicator"
@@ -480,78 +564,105 @@ export default function App() {
           <button
             className="primary add-task"
             disabled={busy || loading}
-            onClick={() => void addTask()}
+            onClick={() =>
+              view === "daily"
+                ? setDailyFocusToken((value) => value + 1)
+                : void addTask()
+            }
           >
             <Plus size={15} />
-            新增工作
+            {view === "daily" ? "新增每日任務" : "新增工作"}
           </button>
         </header>
-        <nav className="mobile-projects" aria-label="手機專案切換與拖放">
-          <button onClick={() => setProject("")}>全部</button>
-          {projectButtons()}
-        </nav>
+        {view === "timeline" && (
+          <nav className="mobile-projects" aria-label="手機專案切換與拖放">
+            <button onClick={() => setProject("")}>全部</button>
+            {projectButtons()}
+          </nav>
+        )}
         <div className="compact-toolbar chart-only-toolbar">
-          <span className="current-project">
-            {project
-              ? data.projects.find((p) => p.id === project)?.name || "未分類"
-              : "全部專案"}
-          </span>
+          <button
+            className="view-switch"
+            disabled={busy}
+            aria-label={
+              view === "timeline" ? "開啟今日任務清單" : "返回專案時間軸"
+            }
+            onClick={() =>
+              setView((value) => (value === "timeline" ? "daily" : "timeline"))
+            }
+          >
+            {view === "timeline" ? (
+              <ListTodo size={14} />
+            ) : (
+              <CalendarDays size={14} />
+            )}
+            <span>{view === "timeline" ? "今日任務" : "專案時間軸"}</span>
+          </button>
+          {view === "timeline" && (
+            <span className="current-project">
+              {project
+                ? data.projects.find((p) => p.id === project)?.name || "未分類"
+                : "全部專案"}
+            </span>
+          )}
           <div className="spacer" />
-          <div className="timeline-controls">
-            <div className="segmented">
-              {(["day", "week", "month"] as const).map((s, i) => (
-                <button
-                  key={s}
-                  className={s === scale ? "selected" : ""}
-                  onClick={() => {
-                    setScale(s);
-                    setZoom(1);
-                  }}
-                >
-                  {["日", "週", "月"][i]}
-                </button>
-              ))}
+          {view === "timeline" && (
+            <div className="timeline-controls">
+              <div className="segmented">
+                {(["day", "week", "month"] as const).map((s, i) => (
+                  <button
+                    key={s}
+                    className={s === scale ? "selected" : ""}
+                    onClick={() => {
+                      setScale(s);
+                      setZoom(1);
+                    }}
+                  >
+                    {["日", "週", "月"][i]}
+                  </button>
+                ))}
+              </div>
+              <button
+                className="icon-button zoom-button"
+                aria-label="縮小時間軸"
+                disabled={zoom <= 0.5}
+                onClick={() => setZoom(Math.max(0.5, zoom - 0.25))}
+              >
+                <Minus size={14} />
+              </button>
+              <button
+                className="icon-button zoom-button"
+                aria-label="放大時間軸"
+                disabled={zoom >= 2}
+                onClick={() => setZoom(Math.min(2, zoom + 0.25))}
+              >
+                <Plus size={14} />
+              </button>
+              <button
+                className={`today-button ${following ? "following" : ""}`}
+                onClick={() => {
+                  setFollowing(true);
+                  setTodayToken((t) => t + 1);
+                }}
+              >
+                <Crosshair size={14} />
+                今天
+              </button>
+              <button
+                className="icon-button"
+                aria-label="重新載入資料"
+                disabled={busy || loading || !!quickId}
+                onClick={() => {
+                  setLoading(true);
+                  void refresh()
+                    .catch((e) => setError(e.message))
+                    .finally(() => setLoading(false));
+                }}
+              >
+                <RefreshCw size={14} className={loading ? "spin" : ""} />
+              </button>
             </div>
-            <button
-              className="icon-button zoom-button"
-              aria-label="縮小時間軸"
-              disabled={zoom <= 0.5}
-              onClick={() => setZoom(Math.max(0.5, zoom - 0.25))}
-            >
-              <Minus size={14} />
-            </button>
-            <button
-              className="icon-button zoom-button"
-              aria-label="放大時間軸"
-              disabled={zoom >= 2}
-              onClick={() => setZoom(Math.min(2, zoom + 0.25))}
-            >
-              <Plus size={14} />
-            </button>
-            <button
-              className={`today-button ${following ? "following" : ""}`}
-              onClick={() => {
-                setFollowing(true);
-                setTodayToken((t) => t + 1);
-              }}
-            >
-              <Crosshair size={14} />
-              今天
-            </button>
-            <button
-              className="icon-button"
-              aria-label="重新載入資料"
-              disabled={busy || loading || !!quickId}
-              onClick={() => {
-                setLoading(true);
-                void refresh()
-                  .catch((e) => setError(e.message))
-                  .finally(() => setLoading(false));
-              }}
-            >
-              <RefreshCw size={14} className={loading ? "spin" : ""} />
-            </button>
-          </div>
+          )}
         </div>
         {error && (
           <div role="alert" className="error error-banner">
@@ -570,12 +681,22 @@ export default function App() {
             </button>
           </div>
         )}
-        <div className="timeline-wrap">
+        <div className={view === "daily" ? "daily-wrap" : "timeline-wrap"}>
           {loading ? (
             <div className="loading-screen">
               <LoaderCircle className="spin" size={20} />
               讀取中…
             </div>
+          ) : view === "daily" ? (
+            <DailyTasks
+              data={data}
+              now={now}
+              busy={busy}
+              focusToken={dailyFocusToken}
+              onCreate={addDailyTask}
+              onSave={saveDailyTask}
+              onDelete={(task) => mutate(() => store.deleteTask(task.id))}
+            />
           ) : (
             <Gantt
               tasks={visible}
@@ -629,7 +750,11 @@ export default function App() {
             ))}
           </div>
           <span title={Intl.DateTimeFormat().resolvedOptions().timeZone}>
-            {following ? "跟隨今天" : "手動瀏覽"}
+            {view === "daily"
+              ? "逾期保留原期限"
+              : following
+                ? "跟隨今天"
+                : "手動瀏覽"}
           </span>
         </footer>
       </main>
