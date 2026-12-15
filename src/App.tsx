@@ -35,7 +35,12 @@ import { cloudStore, createDemoStore, supabase } from "./store";
 import { newTask } from "./time";
 import { taskHealthStatuses, taskStateOptions } from "./types";
 import { drStatuses, projectCode } from "./project";
-import { compareTaskDue, normalizeProgress } from "./tasks";
+import {
+  applyTaskState,
+  childrenOf,
+  compareTaskDue,
+  normalizeProgress,
+} from "./tasks";
 import type { Assignee, Project, Snapshot, Store, Task } from "./types";
 
 const empty: Snapshot = { projects: [], assignees: [], tasks: [], updates: [] };
@@ -126,7 +131,6 @@ export default function App() {
   const [following, setFollowing] = useState(true),
     [todayToken, setTodayToken] = useState(0),
     [now, setNow] = useState(new Date());
-  const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [mobileTaskListOpen, setMobileTaskListOpen] = useState(false);
   const [view, setView] = useState<"timeline" | "daily" | "fixed">("timeline");
@@ -334,8 +338,7 @@ export default function App() {
     return (
       <>
         <button
-          className={`nav-button project-nav ${project === "__none__" ? "selected" : ""} ${dropTarget === "__none__" ? "drop-target" : ""}`}
-          data-project-drop="__none__"
+          className={`nav-button project-nav ${project === "__none__" ? "selected" : ""}`}
           aria-label="專案 未分類"
           onClick={() => {
             setView("timeline");
@@ -349,8 +352,7 @@ export default function App() {
           .map((p) => (
             <div className="project-nav-item" key={p.id}>
               <button
-                className={`nav-button project-nav ${project === p.id ? "selected" : ""} ${dropTarget === p.id ? "drop-target" : ""}`}
-                data-project-drop={p.id}
+                className={`nav-button project-nav ${project === p.id ? "selected" : ""}`}
                 aria-label={`專案 ${p.name}`}
                 onClick={() => {
                   setView("timeline");
@@ -374,15 +376,17 @@ export default function App() {
                   {projectCode(p)}
                 </span>
               </button>
-              <button
-                className="icon-button project-edit"
-                aria-label={`編輯專案 ${p.name}`}
-                title={`編輯專案 ${p.name}`}
-                disabled={busy || loading}
-                onClick={() => setEditingProjectId(p.id)}
-              >
-                <Pencil size={13} />
-              </button>
+              {!mobileViewport && (
+                <button
+                  className="icon-button project-edit"
+                  aria-label={`編輯專案 ${p.name}`}
+                  title={`編輯專案 ${p.name}`}
+                  disabled={busy || loading}
+                  onClick={() => setEditingProjectId(p.id)}
+                >
+                  <Pencil size={13} />
+                </button>
+              )}
             </div>
           ))}
       </>
@@ -400,100 +404,102 @@ export default function App() {
     <div
       className={`app-shell compact-workspace ${sidebarOpen ? "sidebar-expanded" : "sidebar-collapsed"}`}
     >
-      <aside className="sidebar" aria-label="工作空間導覽">
-        <a className="brand" href="./" aria-label="Work Timeline 首頁">
-          <div className="brand-symbol">
-            <Activity size={19} />
+      {!mobileViewport && (
+        <aside className="sidebar" aria-label="工作空間導覽">
+          <a className="brand" href="./" aria-label="Work Timeline 首頁">
+            <div className="brand-symbol">
+              <Activity size={19} />
+            </div>
+            <span>Work Timeline</span>
+          </a>
+          <button
+            className={`nav-button ${view === "timeline" && !project ? "active" : ""}`}
+            aria-label="全部工作"
+            title="全部工作"
+            onClick={() => {
+              setView("timeline");
+              setProject("");
+            }}
+          >
+            <CalendarDays size={16} />
+            全部工作
+            <span>
+              {timelineTasks(data.tasks).filter((t) => !t.parent_id).length}
+            </span>
+          </button>
+          <button
+            className={`nav-button ${view === "daily" ? "active" : ""}`}
+            aria-label="今日任務"
+            title="今日任務"
+            disabled={busy}
+            onClick={() => setView("daily")}
+          >
+            <ListTodo size={16} />
+            今日任務
+          </button>
+          <button
+            className={`nav-button ${view === "fixed" ? "active" : ""}`}
+            aria-label="固定行程"
+            title="固定行程"
+            disabled={busy}
+            onClick={() => setView("fixed")}
+          >
+            <CalendarClock size={16} />
+            固定行程
+          </button>
+          <button
+            className="nav-button"
+            aria-label="專案管理"
+            title="專案管理"
+            onClick={() => setManager("projects")}
+          >
+            <FolderKanban size={16} />
+            專案管理
+          </button>
+          <button
+            className="nav-button"
+            aria-label="OWNER 管理"
+            title="OWNER 管理"
+            onClick={() => setManager("assignees")}
+          >
+            <Users size={16} />
+            OWNER 管理
+          </button>
+          <div className="sidebar-section" id="workspace-projects">
+            <div className="workspace-label">
+              專案
+              <button
+                className="icon-button"
+                aria-label="新增專案"
+                onClick={() => setManager("projects")}
+              >
+                <Plus size={13} />
+              </button>
+            </div>
+            {projectButtons()}
           </div>
-          <span>Work Timeline</span>
-        </a>
-        <button
-          className={`nav-button ${view === "timeline" && !project ? "active" : ""}`}
-          aria-label="全部工作"
-          title="全部工作"
-          onClick={() => {
-            setView("timeline");
-            setProject("");
-          }}
-        >
-          <CalendarDays size={16} />
-          全部工作
-          <span>
-            {timelineTasks(data.tasks).filter((t) => !t.parent_id).length}
-          </span>
-        </button>
-        <button
-          className={`nav-button ${view === "daily" ? "active" : ""}`}
-          aria-label="今日任務"
-          title="今日任務"
-          disabled={busy}
-          onClick={() => setView("daily")}
-        >
-          <ListTodo size={16} />
-          今日任務
-        </button>
-        <button
-          className={`nav-button ${view === "fixed" ? "active" : ""}`}
-          aria-label="固定行程"
-          title="固定行程"
-          disabled={busy}
-          onClick={() => setView("fixed")}
-        >
-          <CalendarClock size={16} />
-          固定行程
-        </button>
-        <button
-          className="nav-button"
-          aria-label="專案管理"
-          title="專案管理"
-          onClick={() => setManager("projects")}
-        >
-          <FolderKanban size={16} />
-          專案管理
-        </button>
-        <button
-          className="nav-button"
-          aria-label="OWNER 管理"
-          title="OWNER 管理"
-          onClick={() => setManager("assignees")}
-        >
-          <Users size={16} />
-          OWNER 管理
-        </button>
-        <div className="sidebar-section" id="workspace-projects">
-          <div className="workspace-label">
-            專案
-            <button
-              className="icon-button"
-              aria-label="新增專案"
-              onClick={() => setManager("projects")}
-            >
-              <Plus size={13} />
-            </button>
+          <div className="sidebar-bottom">
+            {supabase && (
+              <button
+                className="nav-button"
+                aria-label={demo ? "返回登入" : "登出"}
+                title={demo ? "返回登入" : "登出"}
+                disabled={busy}
+                onClick={() => {
+                  if (demo) setDemo(false);
+                  else
+                    void supabase!.auth.signOut().then(({ error }) => {
+                      if (error) setError(error.message);
+                    });
+                }}
+              >
+                <LogOut size={16} />
+                {demo ? "返回登入" : "登出"}
+              </button>
+            )}
           </div>
-          {projectButtons()}
-        </div>
-        <div className="sidebar-bottom">
-          {supabase && (
-            <button
-              className="nav-button"
-              aria-label={demo ? "返回登入" : "登出"}
-              title={demo ? "返回登入" : "登出"}
-              disabled={busy}
-              onClick={() => {
-                if (demo) setDemo(false);
-                else
-                  void supabase!.auth.signOut().then(({ error }) => {
-                    if (error) setError(error.message);
-                  });
-              }}
-            >
-              <LogOut size={16} />
-              {demo ? "返回登入" : "登出"}
-            </button>
-          )}
-        </div>
-      </aside>
+        </aside>
+      )}
       <main className="workspace" data-view={view}>
         <header className="compact-header">
           <button
@@ -526,20 +532,22 @@ export default function App() {
             </button>
           )}
           <div className="spacer" />
-          <button
-            className="icon-button mobile-manage"
-            aria-label="專案管理"
-            onClick={() => setManager("projects")}
-          >
-            <FolderKanban size={15} />
-          </button>
-          <button
-            className="icon-button mobile-manage"
-            aria-label="OWNER 管理"
-            onClick={() => setManager("assignees")}
-          >
-            <Users size={15} />
-          </button>
+          {mobileViewport && supabase && (
+            <button
+              className="icon-button"
+              aria-label={demo ? "返回登入" : "登出"}
+              disabled={busy}
+              onClick={() => {
+                if (demo) setDemo(false);
+                else
+                  void supabase!.auth.signOut().then(({ error }) => {
+                    if (error) setError(error.message);
+                  });
+              }}
+            >
+              <LogOut size={15} />
+            </button>
+          )}
           <button
             className="icon-button"
             aria-label="使用說明"
@@ -547,41 +555,43 @@ export default function App() {
           >
             <CircleHelp size={15} />
           </button>
-          <button
-            className="primary add-task"
-            aria-label={
-              view === "daily"
-                ? "新增每日任務"
-                : view === "fixed"
-                  ? "新增固定行程"
-                  : "新增工作"
-            }
-            disabled={busy || loading}
-            onClick={() =>
-              view === "daily"
-                ? setDailyFocusToken((value) => value + 1)
-                : view === "fixed"
-                  ? setFixedFocusToken((value) => value + 1)
-                  : void addTask()
-            }
-          >
-            <Plus size={15} />
-            <span className="add-task-label">
-              {view === "daily"
-                ? "新增每日任務"
-                : view === "fixed"
-                  ? "新增固定行程"
-                  : "新增工作"}
-            </span>
-            {view !== "timeline" && (
-              <span className="planner-short-add" aria-hidden="true">
-                新增
+          {(!mobileViewport || view !== "timeline") && (
+            <button
+              className="primary add-task"
+              aria-label={
+                view === "daily"
+                  ? "新增每日任務"
+                  : view === "fixed"
+                    ? "新增固定行程"
+                    : "新增工作"
+              }
+              disabled={busy || loading}
+              onClick={() =>
+                view === "daily"
+                  ? setDailyFocusToken((value) => value + 1)
+                  : view === "fixed"
+                    ? setFixedFocusToken((value) => value + 1)
+                    : void addTask()
+              }
+            >
+              <Plus size={15} />
+              <span className="add-task-label">
+                {view === "daily"
+                  ? "新增每日任務"
+                  : view === "fixed"
+                    ? "新增固定行程"
+                    : "新增工作"}
               </span>
-            )}
-          </button>
+              {view !== "timeline" && (
+                <span className="planner-short-add" aria-hidden="true">
+                  新增
+                </span>
+              )}
+            </button>
+          )}
         </header>
         {view === "timeline" && (
-          <nav className="mobile-projects" aria-label="手機專案切換與拖放">
+          <nav className="mobile-projects" aria-label="手機專案切換">
             <button onClick={() => setProject("")}>全部</button>
             {projectButtons()}
           </nav>
@@ -804,14 +814,22 @@ export default function App() {
               following={following}
               setFollowing={setFollowing}
               busy={busy}
+              mobile={mobileViewport}
               mobileListOpen={mobileTaskListOpen}
               quickId={quickId}
               onQuickDone={() => setQuickId(null)}
               onAddSubtask={addTask}
               onSave={(task) => mutate(() => store.saveTask(task))}
+              onSaveStatus={(id, state) =>
+                mutate(async () => {
+                  const task = data.tasks.find((item) => item.id === id);
+                  if (!task || childrenOf(data.tasks, id).length)
+                    throw new Error("只有沒有子任務的工作可以手動更新狀態");
+                  await store.saveTask(applyTaskState(task, state));
+                })
+              }
               onDelete={(task) => mutate(() => store.deleteTask(task.id))}
               onMoveProject={moveTask}
-              onDragTarget={setDropTarget}
               onReschedule={async (task) => {
                 try {
                   await mutate(() =>
@@ -856,7 +874,8 @@ export default function App() {
           </span>
         </footer>
       </main>
-      {editingProjectId &&
+      {!mobileViewport &&
+        editingProjectId &&
         data.projects.some((p) => p.id === editingProjectId) && (
           <Dialog
             title={`編輯專案 ${data.projects.find((p) => p.id === editingProjectId)!.name}`}
@@ -872,7 +891,7 @@ export default function App() {
             />
           </Dialog>
         )}
-      {manager && (
+      {!mobileViewport && manager && (
         <Manager
           kind={manager}
           data={data}
@@ -904,14 +923,14 @@ export default function App() {
             <p>
               主工作開始與 DUE DATE 用長條及兩端拖曳調整。主工作與同組子任務各依
               DUE DATE 由近到遠排序， 子任務不顯示甘特線條。
-              手機暫時沿用既有介面。主工作排程不會連動子任務。無子任務時：完成為
+              手機可查看專案與更新葉任務狀態，新增、改期、搬移與管理請使用桌面。主工作排程不會連動子任務。無子任務時：完成為
               100%，其他為 0%；有子任務時自動平均，全數完成時主工作自動完成。
             </p>
             <h3>跨專案移動</h3>
             <p>
               桌面在主工作編輯視窗選擇「移至專案」並儲存，子任務一起移動，
               保留日期、OWNER 與狀態。成功後可復原。子任務不單獨跨專案移動；
-              手機沿用把手拖到上方專案列。
+              手機不提供專案搬移。
             </p>
             <h3>主工作狀態</h3>
             <p>

@@ -70,8 +70,8 @@
   }
   .hierarchical-gantt.mobile-list-collapsed .bar-open .bar-text {
     position: absolute;
-    inset: 0 max(13px, calc(var(--bar-crop-end, 0px) + 5px)) 0
-      max(13px, calc(var(--bar-crop-start, 0px) + 5px));
+    inset: 0 max(5px, calc(var(--bar-crop-end, 0px) + 5px)) 0
+      max(5px, calc(var(--bar-crop-start, 0px) + 5px));
     width: auto;
     padding: 0;
     gap: 4px;
@@ -102,30 +102,77 @@
     background: #89dcc121;
     border-color: #89dcc140;
   }
-  .planner-sheet .inline-editor-actions {
-    position: sticky;
-    bottom: 0;
-    z-index: 1;
-    background: #14201a;
+  .hierarchical-gantt .task-bar {
+    cursor: pointer;
   }
-  .planner-sheet .inline-editor-actions button,
-  .mobile-gantt-child-actions button {
-    min-height: 44px;
+  .hierarchical-gantt .tree-header {
+    grid-template-columns: minmax(0, 1fr) 32px 45px;
   }
-  .mobile-gantt-child-actions {
+  .hierarchical-gantt .tree-label {
+    grid-template-columns: 30px minmax(0, 1fr) 32px 45px;
+  }
+  .hierarchical-gantt .tree-label > .expand-task {
+    width: 30px;
+    min-height: 36px;
+  }
+  .hierarchical-gantt .tree-label .task-title {
+    min-height: 30px;
+    font-size: 11px;
+  }
+  .hierarchical-gantt .tree-label > .owner-avatar {
+    justify-self: center;
+  }
+  .mobile-projects .project-nav .project-name,
+  .mobile-projects .project-nav .project-code-label {
+    display: inline-block;
+  }
+  .mobile-projects .project-nav {
+    min-height: 30px;
+    white-space: nowrap;
+  }
+  .mobile-project-task {
+    display: grid;
+    gap: 12px;
+    padding: 14px;
+    font-size: 14px;
+  }
+  .mobile-project-task dl {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 7px 12px;
+    margin: 0;
+  }
+  .mobile-project-task dt,
+  .mobile-project-task h3 {
+    font-size: 12px;
+    color: #adc6b7;
+  }
+  .mobile-project-task dd {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
-    padding: 8px 12px 12px;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    overflow-wrap: anywhere;
   }
-  .hierarchical-gantt .mobile-plot-add-child {
-    top: 6px;
-    height: 44px;
-    padding-inline: 10px;
-    font-size: 12px;
-    color: #a5cdb6;
-    border: 1px solid #ffffff18;
-    border-radius: 8px;
+  .mobile-project-task p {
+    margin: 3px 0 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .mobile-project-task h3 {
+    margin: 0;
+  }
+  .mobile-project-task-state {
+    display: grid;
+    gap: 5px;
+    padding-block: 9px;
+    border-block: 1px solid #ffffff1a;
+  }
+  .mobile-project-task-state select,
+  .mobile-project-task > button {
+    min-height: 44px;
   }
 }
 @media (max-width: 360px) {

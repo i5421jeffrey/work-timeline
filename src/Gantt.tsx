@@ -22,16 +22,14 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  GripVertical,
-  Pencil,
   Plus,
   X,
 } from "lucide-react";
-import type { Snapshot, Task } from "./types";
+import type { Snapshot, Task, TaskState } from "./types";
 import { taskStateOptions } from "./types";
 import { TaskEditor } from "./Dialogs";
 import PlannerDialog from "./PlannerDialog";
-import { OwnerPicker } from "./Owner";
+import { Avatar, OwnerPicker } from "./Owner";
 import { drStatuses, projectCode } from "./project";
 import {
   childrenOf,
@@ -59,14 +57,15 @@ interface Props {
   todayToken: number;
   busy: boolean;
   quickId: string | null;
+  mobile: boolean;
   mobileListOpen: boolean;
   onQuickDone(): void;
   onSave(task: Task): Promise<void>;
+  onSaveStatus(id: string, state: TaskState): Promise<void>;
   onDelete(task: Task): Promise<void>;
   onReschedule(task: Task): Promise<void>;
   onAddSubtask(parent: Task): Promise<Task | null>;
   onMoveProject(id: string, projectId: string | null): Promise<void>;
-  onDragTarget(id: string | null): void;
   following: boolean;
   setFollowing(value: boolean): void;
 }
@@ -78,24 +77,23 @@ export default function Gantt(props: Props) {
     dayWidth,
     todayToken,
     quickId,
+    mobile,
     mobileListOpen,
     onQuickDone,
     onSave,
+    onSaveStatus,
     onDelete,
     onReschedule,
     onAddSubtask,
     onMoveProject,
-    onDragTarget,
     following,
     setFollowing,
     busy,
   } = props;
   const { projects, assignees } = data;
   const [editingId, setEditingId] = useState<string | null>(null);
-  const newTaskEditor = useRef<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const onSelect = (task: Task) => {
-    newTaskEditor.current = null;
     setEditingId(task.id);
   };
   const toggleChildren = (id: string) => {
@@ -110,18 +108,14 @@ export default function Gantt(props: Props) {
     });
   };
   useEffect(() => {
-    if (
-      quickId &&
-      (matchMedia("(min-width: 701px)").matches || !mobileListOpen)
-    ) {
-      newTaskEditor.current = quickId;
-      setEditingId(quickId);
+    if (quickId) {
+      if (!mobile) setEditingId(quickId);
       onQuickDone();
     }
     const task = data.tasks.find((t) => t.id === quickId);
     if (task?.parent_id)
       setExpanded((previous) => new Set([...previous, task.parent_id!]));
-  }, [quickId, data.tasks, mobileListOpen, onQuickDone]);
+  }, [quickId, data.tasks, mobile, onQuickDone]);
   const rows = useMemo<Row[]>(
     () =>
       tasks
@@ -135,18 +129,18 @@ export default function Gantt(props: Props) {
                 task,
               })),
             );
-            result.push({ kind: "add", parent: root });
+            if (!mobile) result.push({ kind: "add", parent: root });
           }
           return result;
         }),
-    [tasks, expanded],
+    [tasks, expanded, mobile],
   );
   const scroll = useRef<HTMLDivElement>(null);
   const [dimensions, setDimensions] = useState({
     width: 1000,
     height: 600,
-    left: mobileListOpen && !matchMedia("(min-width: 701px)").matches ? 220 : 0,
-    desktop: matchMedia("(min-width: 701px)").matches,
+    left: mobileListOpen && mobile ? 220 : 0,
+    desktop: !mobile,
   });
   const showMobileList = !dimensions.desktop && mobileListOpen;
   const layout = useMemo(() => {
@@ -240,7 +234,7 @@ export default function Gantt(props: Props) {
       const next = {
         width: node.clientWidth,
         height: node.clientHeight,
-        desktop: matchMedia("(min-width: 701px)").matches,
+        desktop: !mobile,
         left: parseFloat(
           getComputedStyle(node).getPropertyValue("--task-list-width"),
         ),
@@ -258,7 +252,7 @@ export default function Gantt(props: Props) {
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [mobileListOpen]);
+  }, [mobileListOpen, mobile]);
   const center = useCallback(() => {
     const node = scroll.current;
     if (!node) return;
@@ -310,7 +304,7 @@ export default function Gantt(props: Props) {
   )
     weeks.push(date);
   function begin(event: PointerEvent, task: Task, mode: Drag["mode"]) {
-    if (busy) return;
+    if (busy || mobile) return;
     if (event.pointerType === "touch" && mode === "move") {
       touchStart.current = { x: event.clientX, y: event.clientY };
       moved.current = false;
@@ -403,7 +397,6 @@ export default function Gantt(props: Props) {
               </span>
               <span>OWNER</span>
               <span>DUE DATE</span>
-              <span />
             </div>
           )}
           <div
@@ -514,22 +507,9 @@ export default function Gantt(props: Props) {
                     transform: `translateY(${item.start - HEADER}px)`,
                   }}
                 >
-                  {showMobileList && (
-                    <div className="fixed-label task-left">
-                      <button
-                        className="add-subtask"
-                        disabled={busy || !!quickId}
-                        aria-label={`新增子任務 ${row.parent.title}`}
-                        onClick={() => void onAddSubtask(row.parent)}
-                      >
-                        <Plus size={12} />
-                        新增子任務
-                      </button>
-                    </div>
-                  )}
-                  {!showMobileList && (
+                  {!mobile && (
                     <button
-                      className={`plot-add-child ${dimensions.desktop ? "" : "mobile-plot-add-child"}`}
+                      className="plot-add-child"
                       style={{
                         left:
                           dimensions.left +
@@ -539,7 +519,7 @@ export default function Gantt(props: Props) {
                           ),
                       }}
                       disabled={busy || !!quickId}
-                      aria-label={`${dimensions.desktop ? "甘特" : ""}新增子任務 ${row.parent.title}`}
+                      aria-label={`甘特新增子任務 ${row.parent.title}`}
                       onClick={() => void onAddSubtask(row.parent)}
                     >
                       <Plus size={11} />
@@ -580,58 +560,49 @@ export default function Gantt(props: Props) {
                   scroller={scroll.current}
                   onClose={() => setEditingId(null)}
                 >
-                  <TaskEditor
-                    key={task.id}
-                    task={task}
-                    data={data}
-                    busy={busy}
-                    plotOnly={dimensions.desktop}
-                    autoFocusTitle={
-                      dimensions.desktop || newTaskEditor.current === task.id
-                    }
-                    onClose={() => setEditingId(null)}
-                    onSave={async (value) => {
-                      await onSave({ ...value, project_id: task.project_id });
-                      if (value.project_id !== task.project_id) {
-                        try {
-                          await onMoveProject(task.id, value.project_id);
-                        } catch (error) {
-                          throw new Error(
-                            `工作已儲存，但專案移動失敗：${(error as Error).message}`,
-                          );
-                        }
+                  {mobile ? (
+                    <MobileProjectTask
+                      key={task.id}
+                      task={task}
+                      data={data}
+                      busy={busy}
+                      onSaveStatus={onSaveStatus}
+                      onToggleChildren={
+                        !isChild && children.length > 0
+                          ? () => {
+                              toggleChildren(task.id);
+                              setEditingId(null);
+                            }
+                          : undefined
                       }
-                      setEditingId(null);
-                    }}
-                    onDelete={async (value) => {
-                      await onDelete(value);
-                      setEditingId(null);
-                    }}
-                  />
-                  {!dimensions.desktop && !showMobileList && !isChild && (
-                    <div className="mobile-gantt-child-actions">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => {
-                          toggleChildren(task.id);
-                          setEditingId(null);
-                        }}
-                      >
-                        {expanded.has(task.id) ? "收合子任務" : "展開子任務"}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy || !!quickId}
-                        onClick={() => {
-                          setEditingId(null);
-                          void onAddSubtask(task);
-                        }}
-                      >
-                        <Plus size={14} />
-                        新增子任務
-                      </button>
-                    </div>
+                      expanded={expanded.has(task.id)}
+                    />
+                  ) : (
+                    <TaskEditor
+                      key={task.id}
+                      task={task}
+                      data={data}
+                      busy={busy}
+                      plotOnly
+                      onClose={() => setEditingId(null)}
+                      onSave={async (value) => {
+                        await onSave({ ...value, project_id: task.project_id });
+                        if (value.project_id !== task.project_id) {
+                          try {
+                            await onMoveProject(task.id, value.project_id);
+                          } catch (error) {
+                            throw new Error(
+                              `工作已儲存，但專案移動失敗：${(error as Error).message}`,
+                            );
+                          }
+                        }
+                        setEditingId(null);
+                      }}
+                      onDelete={async (value) => {
+                        await onDelete(value);
+                        setEditingId(null);
+                      }}
+                    />
                   )}
                 </GanttEditorSurface>
               ) : null;
@@ -657,35 +628,10 @@ export default function Gantt(props: Props) {
                     className={`fixed-label task-left ${editingId === task.id ? "is-editing" : ""}`}
                   >
                     <div className="task-label tree-label">
-                      {isChild ? (
-                        <span className="child-branch">
-                          {checklist ? "" : "└"}
+                      {isChild || children.length === 0 ? (
+                        <span className="child-branch" aria-hidden="true">
+                          {isChild ? "└" : ""}
                         </span>
-                      ) : (
-                        <ProjectMoveHandle
-                          task={task}
-                          disabled={busy || quickId === task.id}
-                          onMove={onMoveProject}
-                          onTarget={onDragTarget}
-                        />
-                      )}
-                      {isChild ? (
-                        checklist ? (
-                          <input
-                            type="checkbox"
-                            className="checklist-check"
-                            aria-label={`完成子任務 ${task.title}`}
-                            checked={task.status === "completed"}
-                            disabled={busy || quickId === task.id}
-                            onChange={() => {
-                              void onSave(toggleTaskCompletion(task)).catch(
-                                () => {},
-                              );
-                            }}
-                          />
-                        ) : (
-                          <span />
-                        )
                       ) : (
                         <button
                           className="icon-button expand-task"
@@ -701,33 +647,22 @@ export default function Gantt(props: Props) {
                         </button>
                       )}
                       <span className="task-copy">
-                        {quickId === task.id ? (
-                          <QuickTitle
-                            task={task}
-                            busy={busy}
-                            onSave={onSave}
-                            onDone={onQuickDone}
+                        <button
+                          className="task-title"
+                          title={task.title}
+                          onClick={(event) => {
+                            event.currentTarget.focus({
+                              preventScroll: true,
+                            });
+                            onSelect(task);
+                          }}
+                        >
+                          <i
+                            className="status-dot"
+                            style={{ background: status.color }}
                           />
-                        ) : (
-                          <button
-                            className="task-title"
-                            title={task.title}
-                            onClick={(event) => {
-                              event.currentTarget.focus({
-                                preventScroll: true,
-                              });
-                              onSelect(task);
-                            }}
-                          >
-                            {!checklist && (
-                              <i
-                                className="status-dot"
-                                style={{ background: status.color }}
-                              />
-                            )}
-                            {task.title}
-                          </button>
-                        )}
+                          {task.title}
+                        </button>
                         <small>
                           {isChild ? (
                             <span>{status.label}</span>
@@ -766,88 +701,25 @@ export default function Gantt(props: Props) {
                           )}
                         </small>
                       </span>
-                      <OwnerPicker
-                        owners={assignees}
-                        value={task.assignee_id}
-                        disabled={busy || quickId === task.id}
-                        onChange={(id) => onSave({ ...task, assignee_id: id })}
-                      />
-                      {checklist ? (
-                        <label
-                          className={`due-date checklist-due ${isOverdue(task, now) ? "overdue" : ""}`}
-                          title={`修改 DUE DATE ${format(new Date(task.planned_end), "yyyy-MM-dd")}`}
-                        >
-                          <time
-                            dateTime={task.planned_end}
-                            aria-label={`DUE DATE ${task.title}`}
-                          >
-                            {format(
-                              new Date(task.planned_end),
-                              new Date(task.planned_end).getFullYear() ===
-                                now.getFullYear()
-                                ? "MM/dd"
-                                : "yy/MM/dd",
-                            )}
-                          </time>
-                          <input
-                            type="date"
-                            aria-label={`修改 DUE DATE ${task.title}`}
-                            value={format(
-                              new Date(task.planned_end),
-                              "yyyy-MM-dd",
-                            )}
-                            disabled={busy || quickId === task.id}
-                            onClick={(e) => {
-                              try {
-                                e.currentTarget.showPicker?.();
-                              } catch {
-                                /* native input fallback */
-                              }
-                            }}
-                            onChange={(e) => {
-                              if (!e.currentTarget.value) return;
-                              const days = differenceInCalendarDays(
-                                new Date(`${e.currentTarget.value}T12:00:00`),
-                                new Date(task.planned_end),
-                              );
-                              void onSave(
-                                rescheduleTask(task, "end", days, true),
-                              ).catch(() => {});
-                            }}
-                          />
-                        </label>
-                      ) : (
-                        <time
-                          className={`due-date ${isOverdue(shown, now) ? "overdue" : ""}`}
-                          dateTime={shown.planned_end}
-                          title={`DUE DATE ${format(new Date(shown.planned_end), "yyyy-MM-dd HH:mm")}`}
-                          aria-label={`DUE DATE ${task.title}`}
-                        >
-                          {format(
-                            new Date(shown.planned_end),
-                            new Date(shown.planned_end).getFullYear() ===
-                              now.getFullYear()
-                              ? "MM/dd"
-                              : "yy/MM/dd",
-                          )}
-                        </time>
-                      )}
-                      <button
-                        className="icon-button row-edit"
-                        aria-label={`${editingId === task.id ? "收起" : "編輯"}工作 ${task.title}`}
-                        disabled={busy || quickId === task.id}
-                        onClick={(event) => {
-                          event.currentTarget.focus({ preventScroll: true });
-                          if (editingId === task.id) setEditingId(null);
-                          else onSelect(task);
-                        }}
-                      >
-                        {editingId === task.id ? (
-                          <X size={13} />
-                        ) : (
-                          <Pencil size={13} />
+                      <Avatar
+                        owner={assignees.find(
+                          (owner) => owner.id === task.assignee_id,
                         )}
-                      </button>
+                      />
+                      <time
+                        className={`due-date ${isOverdue(shown, now) ? "overdue" : ""}`}
+                        dateTime={shown.planned_end}
+                        title={`DUE DATE ${format(new Date(shown.planned_end), "yyyy-MM-dd HH:mm")}`}
+                        aria-label={`DUE DATE ${task.title}`}
+                      >
+                        {format(
+                          new Date(shown.planned_end),
+                          new Date(shown.planned_end).getFullYear() ===
+                            now.getFullYear()
+                            ? "MM/dd"
+                            : "yy/MM/dd",
+                        )}
+                      </time>
                     </div>
                   </div>
                 )}
@@ -958,29 +830,35 @@ export default function Gantt(props: Props) {
                           : {}),
                       } as React.CSSProperties
                     }
-                    onPointerDown={(e) => begin(e, task, "move")}
+                    onPointerDown={
+                      mobile ? undefined : (e) => begin(e, task, "move")
+                    }
                     onClick={(e) => {
                       if ((e.target as Element).closest(".resize-handle"))
                         return;
-                      if (e.detail === 0 || !moved.current) {
-                        if (!dimensions.desktop)
+                      if (mobile || e.detail === 0 || !moved.current) {
+                        if (mobile)
                           e.currentTarget
                             .querySelector<HTMLButtonElement>("button.bar-open")
                             ?.focus({ preventScroll: true });
                         onSelect(task);
                       }
                     }}
-                    onPointerMove={move}
-                    onPointerUp={(e) => end(e, task)}
-                    onPointerCancel={() => {
-                      dragRef.current = null;
-                      touchStart.current = null;
-                      setDrag(null);
-                    }}
+                    onPointerMove={mobile ? undefined : move}
+                    onPointerUp={mobile ? undefined : (e) => end(e, task)}
+                    onPointerCancel={
+                      mobile
+                        ? undefined
+                        : () => {
+                            dragRef.current = null;
+                            touchStart.current = null;
+                            setDrag(null);
+                          }
+                    }
                   >
                     <button
                       className="bar-open"
-                      aria-label={`編輯甘特 ${task.title}`}
+                      aria-label={`${mobile ? "查看" : "編輯"}甘特 ${task.title}`}
                     >
                       <span
                         className="bar-fill"
@@ -1028,46 +906,47 @@ export default function Gantt(props: Props) {
                         aria-hidden="true"
                       />
                     )}
-                    {(["start", "end"] as const).map((mode) => (
-                      <span
-                        key={mode}
-                        className={`resize-handle ${mode}`}
-                        role="slider"
-                        tabIndex={0}
-                        aria-label={`調整${mode === "start" ? "開始" : "DUE DATE"} ${task.title}`}
-                        aria-valuenow={Date.parse(
-                          mode === "start"
-                            ? shown.planned_start
-                            : shown.planned_end,
-                        )}
-                        aria-valuetext={format(
-                          new Date(
+                    {!mobile &&
+                      (["start", "end"] as const).map((mode) => (
+                        <span
+                          key={mode}
+                          className={`resize-handle ${mode}`}
+                          role="slider"
+                          tabIndex={0}
+                          aria-label={`調整${mode === "start" ? "開始" : "DUE DATE"} ${task.title}`}
+                          aria-valuenow={Date.parse(
                             mode === "start"
                               ? shown.planned_start
                               : shown.planned_end,
-                          ),
-                          "yyyy-MM-dd",
-                        )}
-                        onPointerDown={(e) => begin(e, task, mode)}
-                        onKeyDown={(e) => {
-                          if (e.key !== "ArrowLeft" && e.key !== "ArrowRight")
-                            return;
-                          e.preventDefault();
-                          if (busy) return;
-                          const changed = rescheduleTask(
-                            task,
-                            mode,
-                            e.key === "ArrowLeft" ? -1 : 1,
-                            dimensions.desktop,
-                          );
-                          if (changed !== task) void onReschedule(changed);
-                        }}
-                      >
-                        {dimensions.desktop && mode === "end" && (
-                          <ArrowRightFromLine size={14} aria-hidden="true" />
-                        )}
-                      </span>
-                    ))}
+                          )}
+                          aria-valuetext={format(
+                            new Date(
+                              mode === "start"
+                                ? shown.planned_start
+                                : shown.planned_end,
+                            ),
+                            "yyyy-MM-dd",
+                          )}
+                          onPointerDown={(e) => begin(e, task, mode)}
+                          onKeyDown={(e) => {
+                            if (e.key !== "ArrowLeft" && e.key !== "ArrowRight")
+                              return;
+                            e.preventDefault();
+                            if (busy) return;
+                            const changed = rescheduleTask(
+                              task,
+                              mode,
+                              e.key === "ArrowLeft" ? -1 : 1,
+                              dimensions.desktop,
+                            );
+                            if (changed !== task) void onReschedule(changed);
+                          }}
+                        >
+                          {dimensions.desktop && mode === "end" && (
+                            <ArrowRightFromLine size={14} aria-hidden="true" />
+                          )}
+                        </span>
+                      ))}
                   </div>
                 )}
                 {!checklist && overrunWidth > 0 && (
@@ -1117,7 +996,7 @@ function GanttEditorSurface({
       {children}
     </TaskPopover>
   ) : (
-    <PlannerDialog title={`編輯工作 ${task.title}`} onClose={onClose}>
+    <PlannerDialog title={`工作資訊 ${task.title}`} onClose={onClose}>
       {children}
     </PlannerDialog>
   );
@@ -1247,130 +1126,125 @@ export function TaskPopover({
     document.body,
   );
 }
-function ProjectMoveHandle({
+function MobileProjectTask({
   task,
-  disabled,
-  onMove,
-  onTarget,
-}: {
-  task: Task;
-  disabled: boolean;
-  onMove(id: string, target: string | null): Promise<void>;
-  onTarget(id: string | null): void;
-}) {
-  const pointer = useRef<{
-    x: number;
-    y: number;
-    moved: boolean;
-    target: string | null;
-  } | null>(null);
-  const [moving, setMoving] = useState(false);
-  function cancel() {
-    pointer.current = null;
-    setMoving(false);
-    onTarget(null);
-  }
-  return (
-    <button
-      className={`icon-button project-move-handle ${moving ? "moving" : ""}`}
-      disabled={disabled}
-      title="拖曳主工作到其他專案"
-      aria-label={`移動專案 ${task.title}`}
-      onPointerDown={(e) => {
-        if (e.button !== 0) return;
-        e.preventDefault();
-        e.stopPropagation();
-        e.currentTarget.setPointerCapture(e.pointerId);
-        pointer.current = {
-          x: e.clientX,
-          y: e.clientY,
-          moved: false,
-          target: null,
-        };
-      }}
-      onPointerMove={(e) => {
-        const current = pointer.current;
-        if (!current) return;
-        if (Math.hypot(e.clientX - current.x, e.clientY - current.y) > 6) {
-          current.moved = true;
-          setMoving(true);
-        }
-        if (current.moved) {
-          const el = document
-            .elementFromPoint(e.clientX, e.clientY)
-            ?.closest<HTMLElement>("[data-project-drop]");
-          current.target = el?.dataset.projectDrop || null;
-          onTarget(current.target);
-        }
-      }}
-      onPointerUp={() => {
-        const current = pointer.current;
-        cancel();
-        if (current?.moved && current.target)
-          void onMove(
-            task.id,
-            current.target === "__none__" ? null : current.target,
-          ).catch(() => {});
-      }}
-      onPointerCancel={cancel}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") cancel();
-      }}
-    >
-      <GripVertical size={13} />
-    </button>
-  );
-}
-function QuickTitle({
-  task,
+  data,
   busy,
-  onSave,
-  onDone,
+  onSaveStatus,
+  onToggleChildren,
+  expanded,
 }: {
   task: Task;
+  data: Snapshot;
   busy: boolean;
-  onSave(task: Task): Promise<void>;
-  onDone(): void;
+  onSaveStatus(id: string, state: TaskState): Promise<void>;
+  onToggleChildren?(): void;
+  expanded: boolean;
 }) {
-  const [value, setValue] = useState(task.title),
-    ref = useRef<HTMLInputElement>(null),
-    saving = useRef(false);
-  useLayoutEffect(() => {
-    ref.current?.focus({ preventScroll: true });
-    ref.current?.select();
-  }, []);
-  async function save() {
-    if (saving.current || busy) return;
-    saving.current = true;
-    try {
-      if (value.trim() && value.trim() !== task.title)
-        await onSave({ ...task, title: value.trim() });
-      onDone();
-    } catch {
-      /* parent banner */
-    } finally {
-      saving.current = false;
-    }
-  }
+  const [error, setError] = useState("");
+  const state = taskState(task, data.tasks);
+  const derived = childrenOf(data.tasks, task.id).length > 0;
+  const owner = data.assignees.find((item) => item.id === task.assignee_id);
+  const project = data.projects.find((item) => item.id === task.project_id);
+  const stateLabel = state
+    ? `${taskStateOptions[state].symbol} ${taskStateOptions[state].label}`
+    : "尚未設定";
   return (
-    <input
-      ref={ref}
-      className="quick-title"
-      aria-label="工作名稱"
-      value={value}
-      disabled={busy}
-      onChange={(e) => setValue(e.target.value)}
-      onBlur={() => void save()}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          void save();
-        }
-        if (e.key === "Escape") {
-          saving.current = true;
-          onDone();
-        }
-      }}
-    />
+    <section className="mobile-project-task">
+      <dl>
+        <dt>專案</dt>
+        <dd>
+          {project?.name ?? "未分類"}
+          {project?.dr_stage ? ` · ${projectCode(project)}` : ""}
+        </dd>
+        <dt>OWNER</dt>
+        <dd>
+          <Avatar owner={owner} /> {owner?.name ?? "未指派"}
+        </dd>
+        <dt>開始</dt>
+        <dd>
+          <time dateTime={task.planned_start}>
+            {format(new Date(task.planned_start), "yyyy/MM/dd HH:mm")}
+          </time>
+        </dd>
+        <dt>期限</dt>
+        <dd>
+          <time dateTime={task.planned_end}>
+            {format(new Date(task.planned_end), "yyyy/MM/dd HH:mm")}
+          </time>
+        </dd>
+        <dt>完成進度</dt>
+        <dd>{taskProgress(task, data.tasks)}%</dd>
+      </dl>
+      {derived ? (
+        <div className="mobile-project-task-state">
+          <span>主工作狀態（自動）</span>
+          <output
+            aria-label="主工作狀態"
+            style={{ color: state ? taskStateOptions[state].color : undefined }}
+          >
+            {stateLabel}
+          </output>
+        </div>
+      ) : (
+        <label className="mobile-project-task-state">
+          任務狀態
+          <select
+            aria-label="任務狀態"
+            value={state ?? ""}
+            disabled={busy}
+            onChange={async (event) => {
+              const value = event.target.value as TaskState;
+              if (!Object.hasOwn(taskStateOptions, value) || value === state)
+                return;
+              setError("");
+              try {
+                await onSaveStatus(task.id, value);
+              } catch (reason) {
+                setError((reason as Error).message);
+              }
+            }}
+          >
+            {!state && (
+              <option value="" disabled>
+                尚未設定
+              </option>
+            )}
+            {Object.entries(taskStateOptions).map(([value, info]) => (
+              <option key={value} value={value}>
+                {info.symbol} {info.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {task.description && (
+        <div>
+          <h3>工作內容</h3>
+          <p>{task.description}</p>
+        </div>
+      )}
+      {task.notes && (
+        <div>
+          <h3>備註</h3>
+          <p>{task.notes}</p>
+        </div>
+      )}
+      {onToggleChildren && (
+        <button
+          type="button"
+          disabled={busy}
+          aria-expanded={expanded}
+          onClick={onToggleChildren}
+        >
+          {expanded ? "收合子任務" : "展開子任務"}
+        </button>
+      )}
+    </section>
   );
 }

@@ -188,12 +188,13 @@ function FixedEditor({
     setError("");
     try {
       const first = original <= event.date;
+      const applyToSeries = !mobile && scope === "future";
+      const repeats = !mobile && repeat;
       if (remove) {
-        if (!recurring || (scope === "future" && first))
-          await onDelete(event.id);
+        if (!recurring || (applyToSeries && first)) await onDelete(event.id);
         else
           await onSave(
-            scope === "future"
+            applyToSeries
               ? split()
               : {
                   ...event,
@@ -208,16 +209,16 @@ function FixedEditor({
           end_minute: period(end),
           note: draft.note,
         };
-        const days = repeat ? draft.weekdays : [];
-        if (repeat && !days.length) throw new Error("請選擇至少一個重複星期");
+        const days = repeats ? draft.weekdays : [];
+        if (repeats && !days.length) throw new Error("請選擇至少一個重複星期");
         const row: FixedEvent = {
           ...item,
           id: event.id,
           weekdays: days,
-          repeat_until: repeat ? draft.repeat_until : null,
+          repeat_until: repeats ? draft.repeat_until : null,
           exceptions: {},
         };
-        if (recurring && scope === "one") {
+        if (recurring && !applyToSeries) {
           validateFixedEvent({ ...row, repeat_until: null });
           await onSave({
             ...event,
@@ -247,7 +248,12 @@ function FixedEditor({
         }}
       >
         <fieldset disabled={busy}>
-          {recurring && (
+          {recurring && mobile && (
+            <p className="fixed-mobile-scope">
+              只修改本次行程，不影響後續場次。
+            </p>
+          )}
+          {recurring && !mobile && (
             <label>
               套用範圍
               <select
@@ -263,7 +269,7 @@ function FixedEditor({
               </select>
             </label>
           )}
-          {recurring && scope === "future" && (
+          {recurring && !mobile && scope === "future" && (
             <small>
               重新設定此系列後續行程；後續個別改期或取消將以新設定為準。
             </small>
@@ -306,7 +312,7 @@ function FixedEditor({
                 onChange={(e) => setEnd(e.target.value)}
               />
             </label>
-            {(!recurring || scope === "future") && (
+            {!mobile && (!recurring || scope === "future") && (
               <>
                 <label>
                   重複

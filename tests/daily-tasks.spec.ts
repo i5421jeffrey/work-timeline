@@ -106,7 +106,9 @@ test("plans a long task in parts, retains progress, and counts the task once", a
 
 test("recurring fixed meetings reserve time; canceling one date releases only that date", async ({
   page,
+  isMobile,
 }) => {
+  test.skip(isMobile, "editing a recurring series is desktop-only");
   await expect(block(page, "下午").locator("summary")).toContainText(
     "／180 分鐘",
   );
@@ -301,11 +303,44 @@ test("mobile task and event editors open as scrollable bottom sheets", async ({
   await page.getByRole("button", { name: "開啟固定行程" }).click();
   await page.getByRole("button", { name: "新增固定行程", exact: true }).click();
   await expect(editor.getByLabel("行程日期")).toHaveCSS("font-size", "16px");
-  await editor.getByLabel("行程名稱").fill("手機重複行程");
-  await editor.getByLabel("重複", { exact: true }).selectOption("weekly");
+  await editor.getByLabel("行程名稱").fill("手機單次行程");
+  await expect(editor.getByLabel("重複", { exact: true })).toHaveCount(0);
   await editor.getByRole("button", { name: "儲存行程" }).click();
   await expect(editor).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: "手機重複行程", exact: true }).first(),
+    page.getByRole("button", { name: "手機單次行程", exact: true }).first(),
   ).toBeVisible();
+});
+
+test("mobile changes and cancels one recurring instance without exposing series editing", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "mobile occurrence-only editor");
+  await page.getByRole("button", { name: "開啟固定行程" }).tap();
+  const event = page.getByRole("button", {
+    name: "設備例會（示範）",
+    exact: true,
+  });
+  await event.first().tap();
+  const sheet = page.getByRole("dialog", { name: "編輯固定行程" });
+  await expect(
+    sheet.getByText("只修改本次行程，不影響後續場次。"),
+  ).toBeVisible();
+  await expect(sheet.getByLabel("套用範圍")).toHaveCount(0);
+  await expect(sheet.getByLabel("重複", { exact: true })).toHaveCount(0);
+  await sheet.getByLabel("行程名稱").fill("本次會議改名");
+  await sheet.getByRole("button", { name: "儲存行程", exact: true }).tap();
+  const renamed = page.getByRole("button", {
+    name: "本次會議改名",
+    exact: true,
+  });
+  await expect(renamed).toBeVisible();
+  const count = await event.count();
+  expect(count).toBeGreaterThan(0);
+  await renamed.tap();
+  await sheet.getByRole("button", { name: "取消此行程", exact: true }).tap();
+  await sheet.getByRole("button", { name: "確認取消行程", exact: true }).tap();
+  await expect(renamed).toHaveCount(0);
+  await expect(event).toHaveCount(count);
 });
