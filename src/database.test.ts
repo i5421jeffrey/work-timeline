@@ -193,6 +193,15 @@ beforeAll(async () => {
   await db.query(
     "delete from public.tasks where id='66666666-6666-4666-8666-666666666666'",
   );
+  await db.exec(
+    readFileSync(
+      new URL(
+        "../supabase/migrations/202612150002_daily_planner.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
 }, 30_000);
 afterAll(async () => {
   await db?.close();
@@ -280,6 +289,121 @@ describe.sequential(
         "update public.projects set dr_stage=5,gate_approved_at=now() where id=$1",
         [projectId],
       );
+    });
+    it("keeps planner writes atomic and planner data private without changing Gantt data", async () => {
+      await asUser(A);
+      const daily = {
+        ...newTask(),
+        title: "Private planner task",
+        task_kind: "daily",
+        daily_urgency: "today",
+        show_on_timeline: false,
+      };
+      const meta = {
+        dispatcher_id: personId,
+        deadline_choice: "today",
+        estimate_minutes: 60,
+        remaining_minutes: 45,
+        progress_percent: 25,
+        completed_parts: 1,
+        completed_segments: [
+          { at: "2026-12-15T10:00:00Z", minutes: 15, percent: 25 },
+        ],
+        paused: false,
+        note: "Private meeting prep",
+      };
+      const write = (value: object, data: object, updateTask = true) =>
+        db.query("select public.save_daily_plan($1::jsonb,$2::jsonb,$3)", [
+          JSON.stringify(value),
+          JSON.stringify(data),
+          updateTask,
+        ]);
+      await expect(
+        write(daily, { ...meta, remaining_minutes: 90 }),
+      ).rejects.toThrow();
+      expect(
+        (await db.query("select id from public.tasks where id=$1", [daily.id]))
+          .rows,
+      ).toHaveLength(0);
+      await write(daily, meta);
+      const event = crypto.randomUUID();
+      await db.query(
+        "insert into public.fixed_events(id,title,date,start_minute,end_minute,weekdays) values ($1,'Private meeting','2026-12-17',900,960,array[4])",
+        [event],
+      );
+      await expect(
+        db.query("update public.fixed_events set end_minute=800 where id=$1", [
+          event,
+        ]),
+      ).rejects.toThrow();
+      await expect(
+        db.query(
+          "insert into public.daily_plans(id,deadline_choice) values ($1,'today')",
+          [task.id],
+        ),
+      ).rejects.toThrow();
+      await asUser(B);
+      expect(
+        (
+          await db.query("select id from public.fixed_events where id=$1", [
+            event,
+          ])
+        ).rows,
+      ).toHaveLength(0);
+      expect(
+        (
+          await db.query("select id from public.daily_plans where id=$1", [
+            daily.id,
+          ])
+        ).rows,
+      ).toHaveLength(0);
+      await expect(write(daily, meta, false)).rejects.toThrow(/accessible/);
+      await expect(
+        db.query(
+          "insert into public.fixed_events(id,owner_id,title,date,start_minute,end_minute) values ($1,$2,'Foreign','2026-12-17',900,960)",
+          [crypto.randomUUID(), A],
+        ),
+      ).rejects.toThrow();
+      await expect(
+        write({ ...daily, id: crypto.randomUUID() }, meta),
+      ).rejects.toThrow();
+      await asUser(A);
+      await write(
+        { ...daily, title: "Should not change" },
+        { ...meta, note: "Updated private note" },
+        false,
+      );
+      expect(
+        (
+          await db.query(
+            "select title, notes, project_id from public.tasks where id=$1",
+            [daily.id],
+          )
+        ).rows,
+      ).toEqual([{ title: daily.title, notes: "", project_id: null }]);
+      expect(
+        (
+          await db.query(
+            "select note, progress_percent, dispatcher_id from public.daily_plans where id=$1",
+            [daily.id],
+          )
+        ).rows,
+      ).toEqual([
+        {
+          note: "Updated private note",
+          progress_percent: 25,
+          dispatcher_id: personId,
+        },
+      ]);
+      await db.query("delete from public.tasks where id=$1", [daily.id]);
+      expect(
+        (
+          await db.query("select id from public.daily_plans where id=$1", [
+            daily.id,
+          ])
+        ).rows,
+      ).toHaveLength(0);
+      await db.query("delete from public.fixed_events where id=$1", [event]);
     });
     it("updates entities, records changes and normalizes completion", async () => {
       await db.query(
