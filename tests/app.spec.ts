@@ -13,7 +13,12 @@ const taskRow = (page: Page, title: string) =>
   page
     .locator(".task-row[data-task-id]")
     .filter({ has: page.getByRole("button", { name: title, exact: true }) });
+async function openList(page: Page) {
+  const button = page.getByRole("button", { name: "展開甘特工作清單" });
+  if (await button.isVisible()) await button.click();
+}
 async function expand(page: Page, title: string) {
+  await openList(page);
   const button = page.getByRole("button", {
     name: new RegExp(`^(展開|收合)子任務 ${title}$`),
   });
@@ -21,6 +26,7 @@ async function expand(page: Page, title: string) {
     await button.click();
 }
 async function add(page: Page, title: string, parent?: string) {
+  await openList(page);
   if (parent) {
     await expand(page, parent);
     await page
@@ -37,6 +43,7 @@ async function add(page: Page, title: string, parent?: string) {
   ).toBeEnabled();
 }
 async function edit(page: Page, title: string) {
+  await openList(page);
   await page
     .getByRole("button", { name: `編輯工作 ${title}`, exact: true })
     .click();
@@ -54,6 +61,90 @@ async function setStatus(page: Page, title: string, status: string) {
   await editor.getByRole("button", { name: "儲存工作" }).click();
   await expect(editor).toHaveCount(0);
 }
+test("phone Gantt starts folded at 320px and unfolding preserves the date being browsed", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 570 });
+  const chart = page.locator("#task-timeline");
+  const expandList = page.getByRole("button", { name: "展開甘特工作清單" });
+  await expect(expandList).toHaveAttribute("aria-expanded", "false");
+  await expect(
+    chart.locator(".task-left,.tree-header,.task-list-underlay"),
+  ).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  const longBar = chart.getByRole("button", {
+    name: "編輯甘特 確認系統導入範圍與需求",
+    exact: true,
+  });
+  await expect
+    .poll(async () => {
+      const label = await longBar.locator(".bar-task-title").boundingBox();
+      const bounds = await chart.boundingBox();
+      return !!label && !!bounds && label.x >= bounds.x && label.width > 0;
+    })
+    .toBe(true);
+  const center = () =>
+    chart.evaluate((element) => {
+      const width =
+        element.querySelector(".tree-header")?.getBoundingClientRect().width ??
+        0;
+      return element.scrollLeft + (element.clientWidth - width) / 2;
+    });
+  await chart.evaluate((element) => {
+    element.scrollLeft += 384;
+  });
+  await expect(page.locator(".workspace-footer")).toContainText("手動瀏覽");
+  const before = await center();
+  await expandList.tap();
+  const collapse = page.getByRole("button", { name: "收合甘特工作清單" });
+  await expect(collapse).toHaveAttribute("aria-expanded", "true");
+  await expect(chart.locator(".tree-header")).toContainText("OWNER");
+  await expect
+    .poll(async () => Math.abs((await center()) - before))
+    .toBeLessThan(2);
+  await collapse.tap();
+  await expect(chart.locator(".tree-header")).toHaveCount(0);
+  await expect
+    .poll(async () => Math.abs((await center()) - before))
+    .toBeLessThan(2);
+  await expect(page.locator(".workspace-footer")).toContainText("手動瀏覽");
+});
+
+test("folded Gantt can create, tap to edit, and add a child without forcing the list open", async ({
+  page,
+}) => {
+  const expandList = page.getByRole("button", { name: "展開甘特工作清單" });
+  await page.getByRole("button", { name: "新增工作", exact: true }).tap();
+  const sheet = page.getByRole("dialog", { name: /^編輯工作/ });
+  await expect(sheet).toBeVisible();
+  await sheet.getByLabel("工作名稱", { exact: true }).fill("全寬圖表工作");
+  await sheet.getByRole("button", { name: "儲存工作", exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  const bar = page.getByRole("button", {
+    name: "編輯甘特 全寬圖表工作",
+    exact: true,
+  });
+  await bar.tap();
+  await sheet.getByRole("button", { name: "關閉", exact: true }).tap();
+  await expect(bar).toBeFocused();
+  await bar.tap();
+  await sheet.getByRole("button", { name: "新增子任務", exact: true }).tap();
+  await expect(
+    page.getByRole("dialog", { name: "編輯工作 新子任務", exact: true }),
+  ).toBeVisible();
+  await sheet.getByLabel("工作名稱", { exact: true }).fill("全寬子任務");
+  await sheet.getByRole("button", { name: "儲存工作", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "編輯甘特 全寬子任務", exact: true }),
+  ).toBeVisible();
+  await expect(expandList).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator(".tree-header")).toHaveCount(0);
+});
+
 test("chart-first UI has OWNER / DUE DATE and none of the removed controls", async ({
   page,
 }) => {
@@ -65,6 +156,8 @@ test("chart-first UI has OWNER / DUE DATE and none of the removed controls", asy
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+  await expect(page.locator(".tree-header")).toHaveCount(0);
+  await openList(page);
   await expect(page.locator(".tree-header")).toContainText("OWNER");
   await expect(page.locator(".tree-header")).toContainText("DUE DATE");
   await expect(page.getByLabel("搜尋工作")).toHaveCount(0);
@@ -120,7 +213,8 @@ test("today is centered, browsing pauses follow and returning restores it", asyn
     chart.evaluate((el) => {
       const line = el.querySelector(".today-line")!.getBoundingClientRect(),
         bounds = el.getBoundingClientRect(),
-        fixed = el.querySelector(".fixed-label")!.getBoundingClientRect().width;
+        fixed =
+          el.querySelector(".fixed-label")?.getBoundingClientRect().width ?? 0;
       return Math.abs(
         line.left - (bounds.left + fixed + (el.clientWidth - fixed) / 2),
       );
@@ -142,6 +236,7 @@ test("today is centered, browsing pauses follow and returning restores it", asyn
 test("script expands into its desktop checklist and collapses cleanly", async ({
   page,
 }, info) => {
+  await openList(page);
   const parent = taskRow(page, "編寫腳本");
   await expect(parent.locator(".subtask-count")).toHaveText("2/6");
   await expect(page.locator(".is-subtask")).toHaveCount(0);
@@ -349,6 +444,7 @@ test("crossing midnight moves the chart but preserves due dates", async ({
 }, info) => {
   await page.clock.install({ time: new Date("2026-12-10T23:59:50+08:00") });
   await page.reload();
+  await openList(page);
   const row = taskRow(page, "確認系統導入範圍與需求"),
     bar = row.locator(".task-bar");
   await expect(bar).toBeVisible();

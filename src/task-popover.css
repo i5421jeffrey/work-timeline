@@ -65,9 +65,76 @@
   }
 }
 @media (max-width: 700px) {
-  .task-list-toggle {
+  .hierarchical-gantt.mobile-list-collapsed {
+    --task-list-width: 0px;
+  }
+  .hierarchical-gantt.mobile-list-collapsed .bar-open .bar-text {
+    position: absolute;
+    inset: 0 max(13px, calc(var(--bar-crop-end, 0px) + 5px)) 0
+      max(13px, calc(var(--bar-crop-start, 0px) + 5px));
+    width: auto;
+    padding: 0;
+    gap: 4px;
+    font-size: 11px;
+  }
+  .hierarchical-gantt.mobile-list-collapsed .bar-task-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .workspace .compact-toolbar .current-project {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .workspace .compact-toolbar .mobile-gantt-list-toggle {
+    display: inline-flex;
+    flex: none;
+    min-width: 44px;
+    min-height: 44px;
+    gap: 4px;
+    padding: 4px 6px;
+    font-size: 10px;
+    color: #b8ded1;
+  }
+  .mobile-gantt-list-toggle[aria-expanded="true"] {
+    background: #89dcc121;
+    border-color: #89dcc140;
+  }
+  .planner-sheet .inline-editor-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    background: #14201a;
+  }
+  .planner-sheet .inline-editor-actions button,
+  .mobile-gantt-child-actions button {
+    min-height: 44px;
+  }
+  .mobile-gantt-child-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 12px 12px;
+  }
+  .hierarchical-gantt .mobile-plot-add-child {
+    top: 6px;
+    height: 44px;
+    padding-inline: 10px;
+    font-size: 12px;
+    color: #a5cdb6;
+    border: 1px solid #ffffff18;
+    border-radius: 8px;
+  }
+}
+@media (max-width: 360px) {
+  .mobile-gantt-list-toggle span {
     display: none;
   }
+}
+.mobile-gantt-list-toggle {
+  display: none;
 }
 .hierarchical-gantt {
   overflow-anchor: none;

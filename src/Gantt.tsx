@@ -30,6 +30,7 @@ import {
 import type { Snapshot, Task } from "./types";
 import { taskStateOptions } from "./types";
 import { TaskEditor } from "./Dialogs";
+import PlannerDialog from "./PlannerDialog";
 import { OwnerPicker } from "./Owner";
 import { drStatuses, projectCode } from "./project";
 import {
@@ -58,6 +59,7 @@ interface Props {
   todayToken: number;
   busy: boolean;
   quickId: string | null;
+  mobileListOpen: boolean;
   onQuickDone(): void;
   onSave(task: Task): Promise<void>;
   onDelete(task: Task): Promise<void>;
@@ -76,6 +78,7 @@ export default function Gantt(props: Props) {
     dayWidth,
     todayToken,
     quickId,
+    mobileListOpen,
     onQuickDone,
     onSave,
     onDelete,
@@ -89,8 +92,10 @@ export default function Gantt(props: Props) {
   } = props;
   const { projects, assignees } = data;
   const [editingId, setEditingId] = useState<string | null>(null);
+  const newTaskEditor = useRef<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const onSelect = (task: Task) => {
+    newTaskEditor.current = null;
     setEditingId(task.id);
   };
   const toggleChildren = (id: string) => {
@@ -105,14 +110,18 @@ export default function Gantt(props: Props) {
     });
   };
   useEffect(() => {
-    if (quickId && matchMedia("(min-width: 701px)").matches) {
+    if (
+      quickId &&
+      (matchMedia("(min-width: 701px)").matches || !mobileListOpen)
+    ) {
+      newTaskEditor.current = quickId;
       setEditingId(quickId);
       onQuickDone();
     }
     const task = data.tasks.find((t) => t.id === quickId);
     if (task?.parent_id)
       setExpanded((previous) => new Set([...previous, task.parent_id!]));
-  }, [quickId, data.tasks, onQuickDone]);
+  }, [quickId, data.tasks, mobileListOpen, onQuickDone]);
   const rows = useMemo<Row[]>(
     () =>
       tasks
@@ -136,9 +145,10 @@ export default function Gantt(props: Props) {
   const [dimensions, setDimensions] = useState({
     width: 1000,
     height: 600,
-    left: matchMedia("(min-width: 701px)").matches ? 0 : 220,
+    left: mobileListOpen && !matchMedia("(min-width: 701px)").matches ? 220 : 0,
     desktop: matchMedia("(min-width: 701px)").matches,
   });
+  const showMobileList = !dimensions.desktop && mobileListOpen;
   const layout = useMemo(() => {
     let top = 0;
     return rows.map((row) => {
@@ -152,8 +162,7 @@ export default function Gantt(props: Props) {
       return position;
     });
   }, [rows, dimensions.desktop]);
-  const [scrollX, setScrollX] = useState(0),
-    [scrollY, setScrollY] = useState(0);
+  const [scrollX, setScrollX] = useState(0);
   type Drag = {
     id: string;
     mode: "move" | "start" | "end";
@@ -189,7 +198,11 @@ export default function Gantt(props: Props) {
   const todayX = dateToX(startOfDay(now), start, dayWidth),
     target = useRef<number | null>(null),
     lastTodayToken = useRef(todayToken);
-  const previous = useRef({ width: dayWidth, start: start.getTime() });
+  const previous = useRef({
+    width: dayWidth,
+    start: start.getTime(),
+    half: (dimensions.width - dimensions.left) / 2,
+  });
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroll.current,
@@ -223,20 +236,29 @@ export default function Gantt(props: Props) {
   }, [quickId, editingId, rows, virtualizer]);
   useLayoutEffect(() => {
     const node = scroll.current!;
-    const measure = () =>
-      setDimensions({
+    const measure = () => {
+      const next = {
         width: node.clientWidth,
         height: node.clientHeight,
         desktop: matchMedia("(min-width: 701px)").matches,
         left: parseFloat(
           getComputedStyle(node).getPropertyValue("--task-list-width"),
         ),
-      });
+      };
+      setDimensions((old) =>
+        old.width === next.width &&
+        old.height === next.height &&
+        old.desktop === next.desktop &&
+        old.left === next.left
+          ? old
+          : next,
+      );
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [mobileListOpen]);
   const center = useCallback(() => {
     const node = scroll.current;
     if (!node) return;
@@ -252,14 +274,18 @@ export default function Gantt(props: Props) {
     else if (scroll.current) {
       const old = previous.current,
         half = (dimensions.width - dimensions.left) / 2,
-        days = (scrollX + half) / old.width;
+        days = (scrollX + old.half) / old.width;
       const date = addDays(new Date(old.start), Math.floor(days)),
         x = dateToX(date, start, dayWidth) + (days % 1) * dayWidth;
       target.current = Math.max(0, x - half);
       scroll.current.scrollLeft = target.current;
       setScrollX(scroll.current.scrollLeft);
     }
-    previous.current = { width: dayWidth, start: start.getTime() };
+    previous.current = {
+      width: dayWidth,
+      start: start.getTime(),
+      half: (dimensions.width - dimensions.left) / 2,
+    };
   }, [dayWidth, start, dimensions, center, following]);
   useLayoutEffect(() => {
     if (lastTodayToken.current !== todayToken) {
@@ -324,7 +350,6 @@ export default function Gantt(props: Props) {
   }
   function end(event: PointerEvent, task: Task) {
     if (touchStart.current && !dragRef.current) {
-      if (!moved.current) onSelect(task);
       touchStart.current = null;
       return;
     }
@@ -339,12 +364,10 @@ export default function Gantt(props: Props) {
       result.planned_end !== task.planned_end
     )
       void onReschedule(result);
-    else if (!dimensions.desktop && !moved.current && current.mode === "move")
-      onSelect(task);
   }
   return (
     <div
-      className="gantt hierarchical-gantt"
+      className={`gantt hierarchical-gantt${mobileListOpen ? "" : " mobile-list-collapsed"}`}
       id="task-timeline"
       ref={scroll}
       role="region"
@@ -353,7 +376,6 @@ export default function Gantt(props: Props) {
       onScroll={(e) => {
         const left = e.currentTarget.scrollLeft;
         setScrollX(left);
-        setScrollY(e.currentTarget.scrollTop);
         if (
           following &&
           target.current !== null &&
@@ -370,7 +392,7 @@ export default function Gantt(props: Props) {
         }}
       >
         <div className="timeline-header" style={{ height: HEADER }}>
-          {!dimensions.desktop && (
+          {showMobileList && (
             <div
               className="fixed-label header-label tree-header"
               style={{ height: HEADER }}
@@ -448,7 +470,7 @@ export default function Gantt(props: Props) {
             ),
           }}
         >
-          {!dimensions.desktop && (
+          {showMobileList && (
             <div
               className="task-list-underlay"
               aria-hidden="true"
@@ -492,7 +514,7 @@ export default function Gantt(props: Props) {
                     transform: `translateY(${item.start - HEADER}px)`,
                   }}
                 >
-                  {!dimensions.desktop && (
+                  {showMobileList && (
                     <div className="fixed-label task-left">
                       <button
                         className="add-subtask"
@@ -505,9 +527,9 @@ export default function Gantt(props: Props) {
                       </button>
                     </div>
                   )}
-                  {dimensions.desktop && (
+                  {!showMobileList && (
                     <button
-                      className="plot-add-child"
+                      className={`plot-add-child ${dimensions.desktop ? "" : "mobile-plot-add-child"}`}
                       style={{
                         left:
                           dimensions.left +
@@ -517,7 +539,7 @@ export default function Gantt(props: Props) {
                           ),
                       }}
                       disabled={busy || !!quickId}
-                      aria-label={`甘特新增子任務 ${row.parent.title}`}
+                      aria-label={`${dimensions.desktop ? "甘特" : ""}新增子任務 ${row.parent.title}`}
                       onClick={() => void onAddSubtask(row.parent)}
                     >
                       <Plus size={11} />
@@ -529,7 +551,14 @@ export default function Gantt(props: Props) {
             const task = row.task,
               shown = preview(task),
               x = dateToX(shown.planned_start, start, dayWidth),
-              endX = dateToX(shown.planned_end, start, dayWidth);
+              endX = dateToX(shown.planned_end, start, dayWidth),
+              barWidth = Math.max(endX - x, 24),
+              folded = !dimensions.desktop && !showMobileList,
+              cropStart = Math.max(0, scrollX - x),
+              cropEnd = Math.max(
+                0,
+                x + barWidth - (scrollX + dimensions.width - dimensions.left),
+              );
             const resolvedState = taskState(task, data.tasks);
             const status = resolvedState
               ? taskStateOptions[resolvedState]
@@ -538,14 +567,6 @@ export default function Gantt(props: Props) {
               children = childrenOf(data.tasks, task.id),
               progress = taskProgress(task, data.tasks),
               isChild = !!task.parent_id;
-            const rowY = item.start - scrollY,
-              spaceBelow = dimensions.height - rowY - item.size,
-              spaceAbove = rowY - HEADER,
-              above = spaceBelow < 240 && spaceAbove > spaceBelow;
-            const panelHeight = Math.max(
-              120,
-              Math.min(480, (above ? spaceAbove : spaceBelow) - 2),
-            );
             const checklist = isChild && dimensions.desktop;
             // Visual overrun only: the original dates and resize targets never move.
             const overrunWidth = isOverdue(shown, now)
@@ -553,18 +574,11 @@ export default function Gantt(props: Props) {
               : 0;
             const editor =
               editingId === task.id ? (
-                <TaskPopover
+                <GanttEditorSurface
+                  task={task}
                   desktop={dimensions.desktop}
-                  taskId={task.id}
-                  title={task.title}
                   scroller={scroll.current}
-                  listWidth={dimensions.left}
                   onClose={() => setEditingId(null)}
-                  mobileStyle={{
-                    height: panelHeight,
-                    top: above ? "auto" : item.size,
-                    ...(above ? { bottom: item.size } : {}),
-                  }}
                 >
                   <TaskEditor
                     key={task.id}
@@ -572,6 +586,9 @@ export default function Gantt(props: Props) {
                     data={data}
                     busy={busy}
                     plotOnly={dimensions.desktop}
+                    autoFocusTitle={
+                      dimensions.desktop || newTaskEditor.current === task.id
+                    }
                     onClose={() => setEditingId(null)}
                     onSave={async (value) => {
                       await onSave({ ...value, project_id: task.project_id });
@@ -591,7 +608,32 @@ export default function Gantt(props: Props) {
                       setEditingId(null);
                     }}
                   />
-                </TaskPopover>
+                  {!dimensions.desktop && !showMobileList && !isChild && (
+                    <div className="mobile-gantt-child-actions">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          toggleChildren(task.id);
+                          setEditingId(null);
+                        }}
+                      >
+                        {expanded.has(task.id) ? "收合子任務" : "展開子任務"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy || !!quickId}
+                        onClick={() => {
+                          setEditingId(null);
+                          void onAddSubtask(task);
+                        }}
+                      >
+                        <Plus size={14} />
+                        新增子任務
+                      </button>
+                    </div>
+                  )}
+                </GanttEditorSurface>
               ) : null;
             return (
               <div
@@ -610,7 +652,7 @@ export default function Gantt(props: Props) {
                   } as React.CSSProperties
                 }
               >
-                {!dimensions.desktop && (
+                {showMobileList && (
                   <div
                     className={`fixed-label task-left ${editingId === task.id ? "is-editing" : ""}`}
                   >
@@ -670,7 +712,12 @@ export default function Gantt(props: Props) {
                           <button
                             className="task-title"
                             title={task.title}
-                            onClick={() => onSelect(task)}
+                            onClick={(event) => {
+                              event.currentTarget.focus({
+                                preventScroll: true,
+                              });
+                              onSelect(task);
+                            }}
                           >
                             {!checklist && (
                               <i
@@ -789,7 +836,8 @@ export default function Gantt(props: Props) {
                         className="icon-button row-edit"
                         aria-label={`${editingId === task.id ? "收起" : "編輯"}工作 ${task.title}`}
                         disabled={busy || quickId === task.id}
-                        onClick={() => {
+                        onClick={(event) => {
+                          event.currentTarget.focus({ preventScroll: true });
                           if (editingId === task.id) setEditingId(null);
                           else onSelect(task);
                         }}
@@ -801,10 +849,9 @@ export default function Gantt(props: Props) {
                         )}
                       </button>
                     </div>
-                    {editor}
                   </div>
                 )}
-                {dimensions.desktop && editor}
+                {editor}
                 {dimensions.desktop && !isChild && (
                   <div
                     className="plot-task-prefix"
@@ -900,16 +947,28 @@ export default function Gantt(props: Props) {
                     style={
                       {
                         left: dimensions.left + x,
-                        width: Math.max(endX - x, 24),
+                        width: barWidth,
                         "--status": status.color,
-                        clipPath: `inset(-8px -8px -8px ${Math.max(0, scrollX - x)}px)`,
+                        clipPath: `inset(-8px -8px -8px ${cropStart}px)`,
+                        ...(folded
+                          ? {
+                              "--bar-crop-start": `${cropStart}px`,
+                              "--bar-crop-end": `${cropEnd}px`,
+                            }
+                          : {}),
                       } as React.CSSProperties
                     }
                     onPointerDown={(e) => begin(e, task, "move")}
                     onClick={(e) => {
                       if ((e.target as Element).closest(".resize-handle"))
                         return;
-                      if (e.detail === 0 || !moved.current) onSelect(task);
+                      if (e.detail === 0 || !moved.current) {
+                        if (!dimensions.desktop)
+                          e.currentTarget
+                            .querySelector<HTMLButtonElement>("button.bar-open")
+                            ?.focus({ preventScroll: true });
+                        onSelect(task);
+                      }
                     }}
                     onPointerMove={move}
                     onPointerUp={(e) => end(e, task)}
@@ -957,7 +1016,9 @@ export default function Gantt(props: Props) {
                           <AlertTriangle size={12} />
                         ) : null}
                         <span className="bar-task-title">{task.title}</span>
-                        <b>{progress}%</b>
+                        {(!folded || barWidth - cropStart - cropEnd >= 110) && (
+                          <b>{progress}%</b>
+                        )}
                       </span>
                     </button>
                     {!dimensions.desktop && (
@@ -1029,6 +1090,39 @@ export default function Gantt(props: Props) {
     </div>
   );
 }
+
+function GanttEditorSurface({
+  task,
+  desktop,
+  scroller,
+  onClose,
+  children,
+}: {
+  task: Task;
+  desktop: boolean;
+  scroller: HTMLDivElement | null;
+  onClose(): void;
+  children: ReactNode;
+}) {
+  return desktop ? (
+    <TaskPopover
+      desktop
+      taskId={task.id}
+      title={task.title}
+      scroller={scroller}
+      listWidth={0}
+      onClose={onClose}
+      mobileStyle={{}}
+    >
+      {children}
+    </TaskPopover>
+  ) : (
+    <PlannerDialog title={`編輯工作 ${task.title}`} onClose={onClose}>
+      {children}
+    </PlannerDialog>
+  );
+}
+
 export function TaskPopover({
   desktop,
   taskId,

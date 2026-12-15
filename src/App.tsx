@@ -25,6 +25,7 @@ import { format, startOfDay, addDays } from "date-fns";
 import Gantt from "./Gantt";
 import DailyTasks from "./DailyTasks";
 import FixedEvents from "./FixedEvents";
+import { usePlannerMobile } from "./PlannerDialog";
 import { timelineTasks } from "./daily";
 import { dateKey } from "./planner";
 import type { Capacity } from "./planner";
@@ -105,6 +106,7 @@ function Login({ onDemo }: { onDemo(): void }) {
   );
 }
 export default function App() {
+  const mobileViewport = usePlannerMobile();
   const [user, setUser] = useState<string | null>(null),
     [authReady, setAuthReady] = useState(!supabase),
     [demo, setDemo] = useState(!supabase);
@@ -126,6 +128,7 @@ export default function App() {
     [now, setNow] = useState(new Date());
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [mobileTaskListOpen, setMobileTaskListOpen] = useState(false);
   const [view, setView] = useState<"timeline" | "daily" | "fixed">("timeline");
   const [dailyFocusToken, setDailyFocusToken] = useState(0);
   const [fixedFocusToken, setFixedFocusToken] = useState(0);
@@ -657,6 +660,25 @@ export default function App() {
               <span>固定行程</span>
             </button>
           )}
+          {view === "timeline" && mobileViewport && (
+            <button
+              className="mobile-gantt-list-toggle"
+              aria-label={
+                mobileTaskListOpen ? "收合甘特工作清單" : "展開甘特工作清單"
+              }
+              aria-expanded={mobileTaskListOpen}
+              aria-controls="task-timeline"
+              disabled={busy || !!quickId}
+              onClick={() => setMobileTaskListOpen((open) => !open)}
+            >
+              {mobileTaskListOpen ? (
+                <PanelLeftClose size={16} />
+              ) : (
+                <PanelLeftOpen size={16} />
+              )}
+              <span>清單</span>
+            </button>
+          )}
           {view === "timeline" && (
             <span className="current-project">
               {project
@@ -782,6 +804,7 @@ export default function App() {
               following={following}
               setFollowing={setFollowing}
               busy={busy}
+              mobileListOpen={mobileTaskListOpen}
               quickId={quickId}
               onQuickDone={() => setQuickId(null)}
               onAddSubtask={addTask}

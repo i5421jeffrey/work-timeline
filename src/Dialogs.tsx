@@ -77,6 +77,7 @@ export function TaskEditor({
   onDelete,
   plotOnly = false,
   dailyView = false,
+  autoFocusTitle = true,
 }: {
   task: Task;
   data: Snapshot;
@@ -86,6 +87,7 @@ export function TaskEditor({
   onDelete(task: Task): Promise<void>;
   plotOnly?: boolean;
   dailyView?: boolean;
+  autoFocusTitle?: boolean;
 }) {
   const [draft, setDraft] = useState({
     title: task.title,
@@ -168,7 +170,7 @@ export function TaskEditor({
             <label>
               工作名稱
               <input
-                autoFocus
+                autoFocus={autoFocusTitle}
                 required
                 value={draft.title}
                 onChange={(e) =>
