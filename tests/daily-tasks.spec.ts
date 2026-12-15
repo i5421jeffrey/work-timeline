@@ -11,6 +11,7 @@ const block = (page: Page, name: string) =>
     .first();
 
 async function add(page: Page, title: string, choice = "today", minutes = 15) {
+  await revealQuickCapture(page);
   const form = page.locator(".planner-capture");
   await form.getByLabel("每日任務名稱").fill(title);
   await form.getByLabel("何時完成").selectOption(choice);
@@ -24,6 +25,11 @@ async function add(page: Page, title: string, choice = "today", minutes = 15) {
   await expect(form.getByLabel("每日任務名稱")).toHaveValue("");
 }
 
+async function revealQuickCapture(page: Page) {
+  const toggle = page.getByRole("button", { name: "快速新增", exact: true });
+  if (await toggle.isVisible()) await toggle.click();
+}
+
 test.beforeEach(async ({ page }) => {
   await page.clock.install({ time: day });
   await page.goto("/");
@@ -34,6 +40,7 @@ test.beforeEach(async ({ page }) => {
 test("quick capture uses the OWNER roster as dispatcher and notes persist in the floating editor", async ({
   page,
 }) => {
+  await revealQuickCapture(page);
   const form = page.locator(".planner-capture");
   await form.getByRole("button", { name: "指派人 未指派" }).click();
   await page.getByRole("option", { name: "指派 OWNER 工程同事" }).click();
@@ -207,4 +214,98 @@ test("daily child state is keyboard-selectable and counts without double-countin
       })
       .locator("output.daily-state-chip"),
   ).toContainText("✓");
+});
+
+test("narrow phones get readable tabs, a single scroll surface, and a reachable quick form", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "touch layout");
+  await page.setViewportSize({ width: 320, height: 570 });
+  const tabs = page.getByRole("navigation", { name: "切換工作檢視" });
+  await expect(
+    tabs.getByRole("button", { name: "今日任務", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
+  expect(
+    (await tabs.getByText("固定行程").boundingBox())?.height,
+  ).toBeGreaterThanOrEqual(44);
+  const pane = main(page);
+  await expect(pane.getByLabel("每日任務名稱")).toBeHidden();
+  await expect(block(page, "上午").locator("summary")).toBeInViewport();
+  await add(page, "窄螢幕工作時間", "immediate", 18);
+  await expect(pane.getByLabel("每日任務名稱")).toHaveCSS("font-size", "16px");
+  expect(
+    await pane.evaluate((node) => node.scrollWidth <= node.clientWidth),
+  ).toBe(true);
+  expect(
+    await pane
+      .locator(".planner-scroll")
+      .evaluate((node) => getComputedStyle(node).overflowY),
+  ).toBe("visible");
+  await pane.evaluate((node) => {
+    node.scrollTop = node.scrollHeight;
+  });
+  expect(await pane.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+  await page.getByRole("button", { name: "新增每日任務" }).click();
+  await expect(pane.getByLabel("每日任務名稱")).toBeFocused();
+  await expect(pane.getByLabel("每日任務名稱")).toBeInViewport();
+  await tabs.getByRole("button", { name: "開啟固定行程" }).tap();
+  await expect(
+    tabs.getByRole("button", { name: "固定行程", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});
+
+test("mobile task and event editors open as scrollable bottom sheets", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "touch layout");
+  await page.setViewportSize({ width: 320, height: 570 });
+  await add(page, "手機編輯備註", "today");
+  const row = block(page, "上午")
+    .locator(".planner-row")
+    .filter({ hasText: "手機編輯備註" });
+  const chip = row.locator("button.daily-state-chip");
+  const size = await chip.boundingBox();
+  expect(size?.width).toBeGreaterThanOrEqual(44);
+  expect(size?.height).toBeGreaterThanOrEqual(44);
+  await chip.tap();
+  const options = page.getByRole("listbox");
+  await expect(
+    options.getByRole("option", { name: "順利進行" }),
+  ).toBeInViewport();
+  await page.keyboard.press("Escape");
+  const title = row.getByRole("button", { name: "手機編輯備註", exact: true });
+  await title.tap();
+  const editor = page.locator("dialog.planner-sheet");
+  await expect(editor).toBeVisible();
+  const box = await editor.boundingBox();
+  expect(box!.y + box!.height).toBeCloseTo(570, 0);
+  expect(
+    await editor.evaluate((node) => node.scrollWidth <= node.clientWidth),
+  ).toBe(true);
+  await expect(editor.getByLabel("備註", { exact: true })).toHaveCSS(
+    "font-size",
+    "16px",
+  );
+  await expect(
+    editor.getByRole("button", { name: "儲存任務" }),
+  ).toBeInViewport();
+  await editor.getByRole("button", { name: "關閉" }).click();
+  await expect(title).toBeFocused();
+  await page.getByRole("button", { name: "開啟固定行程" }).click();
+  await page.getByRole("button", { name: "新增固定行程", exact: true }).click();
+  await expect(editor.getByLabel("行程日期")).toHaveCSS("font-size", "16px");
+  await editor.getByLabel("行程名稱").fill("手機重複行程");
+  await editor.getByLabel("重複", { exact: true }).selectOption("weekly");
+  await editor.getByRole("button", { name: "儲存行程" }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "手機重複行程", exact: true }).first(),
+  ).toBeVisible();
 });

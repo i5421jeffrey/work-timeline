@@ -491,7 +491,7 @@ export default function App() {
           )}
         </div>
       </aside>
-      <main className="workspace">
+      <main className="workspace" data-view={view}>
         <header className="compact-header">
           <button
             className="icon-button sidebar-toggle"
@@ -546,6 +546,13 @@ export default function App() {
           </button>
           <button
             className="primary add-task"
+            aria-label={
+              view === "daily"
+                ? "新增每日任務"
+                : view === "fixed"
+                  ? "新增固定行程"
+                  : "新增工作"
+            }
             disabled={busy || loading}
             onClick={() =>
               view === "daily"
@@ -556,11 +563,18 @@ export default function App() {
             }
           >
             <Plus size={15} />
-            {view === "daily"
-              ? "新增每日任務"
-              : view === "fixed"
-                ? "新增固定行程"
-                : "新增工作"}
+            <span className="add-task-label">
+              {view === "daily"
+                ? "新增每日任務"
+                : view === "fixed"
+                  ? "新增固定行程"
+                  : "新增工作"}
+            </span>
+            {view !== "timeline" && (
+              <span className="planner-short-add" aria-hidden="true">
+                新增
+              </span>
+            )}
           </button>
         </header>
         {view === "timeline" && (
@@ -569,7 +583,42 @@ export default function App() {
             {projectButtons()}
           </nav>
         )}
-        <div className="compact-toolbar chart-only-toolbar">
+        {view !== "timeline" && (
+          <nav className="planner-mobile-nav" aria-label="切換工作檢視">
+            <button
+              type="button"
+              aria-label="返回專案時間軸"
+              disabled={busy}
+              onClick={() => setView("timeline")}
+            >
+              <CalendarDays size={16} />
+              專案
+            </button>
+            <button
+              type="button"
+              aria-label={view === "daily" ? "今日任務" : "開啟今日任務清單"}
+              aria-current={view === "daily" ? "page" : undefined}
+              disabled={busy}
+              onClick={() => setView("daily")}
+            >
+              <ListTodo size={16} />
+              今日任務
+            </button>
+            <button
+              type="button"
+              aria-label={view === "fixed" ? "固定行程" : "開啟固定行程"}
+              aria-current={view === "fixed" ? "page" : undefined}
+              disabled={busy}
+              onClick={() => setView("fixed")}
+            >
+              <CalendarClock size={16} />
+              固定行程
+            </button>
+          </nav>
+        )}
+        <div
+          className={`compact-toolbar chart-only-toolbar${view === "timeline" ? "" : " planner-desktop-toolbar"}`}
+        >
           <button
             className="view-switch"
             disabled={busy}
@@ -703,6 +752,7 @@ export default function App() {
               now={now}
               busy={busy}
               focusToken={dailyFocusToken}
+              onFocusHandled={() => setDailyFocusToken(0)}
               caps={capacity?.day === dateKey(now) ? capacity.caps : {}}
               onCaps={(caps) => setCapacity({ day: dateKey(now), caps })}
               onSave={(task, plan, updateTask) =>

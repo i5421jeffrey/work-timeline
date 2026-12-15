@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Plus, StickyNote } from "lucide-react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, Plus, StickyNote } from "lucide-react";
 import { format } from "date-fns";
 import { TaskPopover } from "./Gantt";
+import PlannerDialog, { usePlannerMobile } from "./PlannerDialog";
 import { OwnerPicker } from "./Owner";
 import TaskStatePicker from "./TaskStatePicker";
 import { newDailyTask } from "./daily";
@@ -57,6 +58,7 @@ export default function DailyTasks({
   now,
   busy,
   focusToken,
+  onFocusHandled,
   caps,
   onCaps,
   onSave,
@@ -66,12 +68,16 @@ export default function DailyTasks({
   now: Date;
   busy: boolean;
   focusToken: number;
+  onFocusHandled(): void;
   caps: Capacity;
   onCaps(value: Capacity): void;
   onSave: Save;
   onDelete(task: Task): Promise<void>;
 }) {
   const [title, setTitle] = useState("");
+  const mobile = usePlannerMobile();
+  const [captureOpen, setCaptureOpen] = useState(false);
+  const captureId = useId();
   const [dispatcher, setDispatcher] = useState<string | null>(null);
   const [choice, setChoice] = useState<DeadlineChoice>("today");
   const [duration, setDuration] = useState("15");
@@ -85,9 +91,19 @@ export default function DailyTasks({
   const [family, setFamily] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null),
     scroller = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (focusToken) input.current?.focus({ preventScroll: true });
-  }, [focusToken]);
+  const captureFocusRequested = useRef(false);
+  useLayoutEffect(() => {
+    if (focusToken && mobile && !captureOpen) {
+      setCaptureOpen(true);
+      return;
+    }
+    if (focusToken || captureFocusRequested.current) {
+      if (mobile) input.current?.scrollIntoView({ block: "nearest" });
+      input.current?.focus({ preventScroll: true });
+    }
+    captureFocusRequested.current = false;
+    if (focusToken) onFocusHandled();
+  }, [focusToken, mobile, captureOpen, onFocusHandled]);
   const schedule = useMemo(
     () =>
       scheduleDay(
@@ -342,6 +358,19 @@ export default function DailyTasks({
     </details>
   );
 
+  const editorContent = editing && (
+    <PlannerEditor
+      key={editing.id}
+      task={editing}
+      plan={planFor(editing)}
+      data={data}
+      busy={busy}
+      now={now}
+      onClose={() => setEditor(null)}
+      onSave={onSave}
+      onDelete={onDelete}
+    />
+  );
   return (
     <section className="planner-page" aria-label="今日任務清單">
       <div className="planner-heading">
@@ -352,11 +381,46 @@ export default function DailyTasks({
             {schedule.weekend ? " · 週末建議，未執行會順延" : ""}
           </small>
         </div>
-        <strong>
+        <strong className="planner-desktop-count">
           今天完成 <b>{schedule.completed.length}</b> 件
         </strong>
+        <button
+          className="planner-mobile-count"
+          type="button"
+          aria-expanded={showDone}
+          aria-label={`${showDone ? "收起" : "顯示"}已完成 · ${schedule.completed.length} 件`}
+          onClick={() => setShowDone(!showDone)}
+        >
+          今天完成 <b>{schedule.completed.length}</b> 件{" "}
+          <ChevronDown size={13} aria-hidden="true" />
+        </button>
       </div>
-      <form className="planner-capture" onSubmit={capture}>
+      <button
+        type="button"
+        className="planner-capture-toggle"
+        aria-controls={captureId}
+        aria-expanded={captureOpen}
+        disabled={busy}
+        onClick={() => {
+          captureFocusRequested.current = !captureOpen;
+          setCaptureOpen(!captureOpen);
+        }}
+      >
+        {captureOpen ? (
+          "收起新增表單"
+        ) : (
+          <>
+            <Plus size={15} />
+            快速新增
+          </>
+        )}
+      </button>
+      <form
+        id={captureId}
+        className="planner-capture"
+        data-open={captureOpen}
+        onSubmit={capture}
+      >
         <input
           ref={input}
           aria-label="每日任務名稱"
@@ -568,30 +632,29 @@ export default function DailyTasks({
             ))}
           </details>
         )}
-        {editor && editing && (
-          <TaskPopover
-            desktop
-            taskId={editor.anchor}
-            title={editing.title}
-            scroller={scroller.current}
-            listWidth={0}
-            headerOffset={0}
-            onClose={() => setEditor(null)}
-            mobileStyle={{}}
-          >
-            <PlannerEditor
-              key={editing.id}
-              task={editing}
-              plan={planFor(editing)}
-              data={data}
-              busy={busy}
-              now={now}
+        {editor &&
+          editing &&
+          (mobile ? (
+            <PlannerDialog
+              title={`編輯工作 ${editing.title}`}
               onClose={() => setEditor(null)}
-              onSave={onSave}
-              onDelete={onDelete}
-            />
-          </TaskPopover>
-        )}
+            >
+              {editorContent}
+            </PlannerDialog>
+          ) : (
+            <TaskPopover
+              desktop
+              taskId={editor.anchor}
+              title={editing.title}
+              scroller={scroller.current}
+              listWidth={0}
+              headerOffset={0}
+              onClose={() => setEditor(null)}
+              mobileStyle={{}}
+            >
+              {editorContent}
+            </TaskPopover>
+          ))}
       </div>
     </section>
   );

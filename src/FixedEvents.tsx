@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { addDays, format } from "date-fns";
 import { CalendarClock, Plus } from "lucide-react";
-import { Dialog } from "./Dialogs";
+import PlannerDialog, { usePlannerMobile } from "./PlannerDialog";
 import {
   clockText,
   dateKey,
@@ -161,6 +161,7 @@ function FixedEditor({
   onDelete(id: string): Promise<void>;
   onClose(): void;
 }) {
+  const mobile = usePlannerMobile();
   const recurring = Boolean(occurrence?.recurring);
   const original = occurrence?.original ?? event.date;
   const [scope, setScope] = useState<"one" | "future">("one");
@@ -234,7 +235,7 @@ function FixedEditor({
     }
   }
   return (
-    <Dialog
+    <PlannerDialog
       title={occurrence ? "編輯固定行程" : "新增固定行程"}
       onClose={onClose}
     >
@@ -270,7 +271,7 @@ function FixedEditor({
           <label>
             行程名稱
             <input
-              autoFocus
+              autoFocus={!mobile}
               required
               maxLength={200}
               value={draft.title}
@@ -396,6 +397,6 @@ function FixedEditor({
           )}
         </div>
       </form>
-    </Dialog>
+    </PlannerDialog>
   );
 }

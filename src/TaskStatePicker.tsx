@@ -35,12 +35,17 @@ export default function TaskStatePicker({
     const positionMenu = () => {
       if (!trigger.current) return;
       const box = trigger.current.getBoundingClientRect();
+      const menuWidth = menu.current?.offsetWidth ?? 200;
+      const menuHeight = menu.current?.offsetHeight ?? 200;
+      const below = box.bottom + 6;
+      const upperBound = Math.max(8, innerHeight - menuHeight - 8);
+      const top =
+        below <= upperBound
+          ? below
+          : Math.min(upperBound, box.top - menuHeight - 6);
       setPosition({
-        left: Math.max(8, Math.min(box.left, innerWidth - 208)),
-        top: Math.max(
-          8,
-          box.bottom + 200 < innerHeight ? box.bottom + 6 : box.top - 192,
-        ),
+        left: Math.max(8, Math.min(box.left, innerWidth - menuWidth - 8)),
+        top: Math.max(8, top),
       });
     };
     positionMenu();

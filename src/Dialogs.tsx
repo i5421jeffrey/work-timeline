@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { Trash2, X } from "lucide-react";
 import { priorities, taskStateOptions } from "./types";
 import { differenceInCalendarDays, format } from "date-fns";
@@ -20,21 +20,38 @@ export function Dialog({
   title,
   children,
   onClose,
+  className,
+  style,
+  restoreFocus = false,
 }: {
   title: string;
   children: ReactNode;
   onClose(): void;
+  className?: string;
+  style?: CSSProperties;
+  restoreFocus?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current!;
+    const previous = document.activeElement;
     dialog.showModal();
-    return () => dialog.close();
-  }, []);
+    return () => {
+      dialog.close();
+      if (
+        restoreFocus &&
+        previous instanceof HTMLElement &&
+        previous.isConnected
+      ) {
+        previous.focus({ preventScroll: true });
+      }
+    };
+  }, [restoreFocus]);
   return (
     <dialog
       ref={ref}
-      className="dialog"
+      className={className ? `dialog ${className}` : "dialog"}
+      style={style}
       aria-label={title}
       onCancel={(e) => {
         e.preventDefault();
