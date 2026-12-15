@@ -107,6 +107,7 @@ npm run preview
 
 1. 在 <https://supabase.com/dashboard> 建立獨立專案，資料庫密碼自行保管，不放到此 Repository。
 2. 在 SQL Editor 依檔名順序執行 [`202612100001_initial.sql`](supabase/migrations/202612100001_initial.sql)、[`202612100002_project_dr.sql`](supabase/migrations/202612100002_project_dr.sql)、[`202612100003_subtasks_owners.sql`](supabase/migrations/202612100003_subtasks_owners.sql)、[`202612140001_task_health.sql`](supabase/migrations/202612140001_task_health.sql)、[`202612140002_unified_task_state.sql`](supabase/migrations/202612140002_unified_task_state.sql)。每份只執行一次，不要在其他系統的同名資料表直接執行。**既有部署只補尚未執行的 migration，不要重跑 initial。** 第五份須在發布單一狀態新版介面前執行；GitHub 自動部署不會替你執行 Supabase SQL。它先備份既有狀態至 `legacy_task_state`，再允許子任務狀態、更新自動完成／最差狀態觸發器，保留 RLS 與原欄位。請確認在 work-timeline 專案中執行，看到成功結果後再發布前端。
+   **今日任務更新（第六份，介面發布前先執行）：** 接著執行 [`202612150001_daily_tasks.sql`](supabase/migrations/202612150001_daily_tasks.sql)。新增每日任務類型、立即／今日急迫程度、時間軸顯示選項、交辦人與本次完成時間，沿用同一份工作資料、RLS 與主子任務狀態彙總；既有工作預設仍為專案工作。保留舊的實際完成時間，不從更新時間猜測完成日。已執行前五份的既有專案只需執行這第六份一次，看到成功結果後才發布每日任務介面；推送 GitHub 不代表 SQL 已套用。
 3. 在 Authentication → Providers 啟用 Email。此個人版沒有公開註冊介面，建議關閉 **Allow new users to sign up**。
 4. 在 Authentication → Users → Add user → Create new user 建立自己的電子郵件／密碼帳號，確認電子郵件狀態。只建立你需要的個人帳號。
 5. Authentication → URL Configuration 的 Site URL 設為 `https://i5421jeffrey.github.io/work-timeline/`。目前使用密碼登入，未實作公開註冊與忘記密碼流程；密碼重設需由專案管理者處理。

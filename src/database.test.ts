@@ -154,6 +154,42 @@ beforeAll(async () => {
     ).rows[0],
   ).toEqual({ health_status: null });
   await db.query("delete from public.tasks where id=$1", [migrationRoot]);
+  const legacyCompleted = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  await db.query(
+    "insert into public.tasks(id,owner_id,title,planned_start,planned_end,status,actual_end) values($1,$2,'Legacy completed','2026-12-13','2026-12-14','completed','2026-12-14T09:00:00Z')",
+    [legacyCompleted, A],
+  );
+  await db.exec(
+    readFileSync(
+      new URL(
+        "../supabase/migrations/202612150001_daily_tasks.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  expect(
+    (
+      await db.query(
+        "select completed_at=actual_end as preserved from public.tasks where id=$1",
+        [legacyCompleted],
+      )
+    ).rows[0],
+  ).toEqual({ preserved: true });
+  await db.query("delete from public.tasks where id=$1", [legacyCompleted]);
+  expect(
+    (
+      await db.query(
+        "select task_kind,daily_urgency,show_on_timeline,assigned_by,completed_at from public.tasks where id='66666666-6666-4666-8666-666666666666'",
+      )
+    ).rows[0],
+  ).toEqual({
+    task_kind: "project",
+    daily_urgency: null,
+    show_on_timeline: true,
+    assigned_by: "",
+    completed_at: null,
+  });
   await db.query(
     "delete from public.tasks where id='66666666-6666-4666-8666-666666666666'",
   );
@@ -621,6 +657,163 @@ describe.sequential(
           await db.query(
             "select id from public.task_updates where task_id in ($1,$2,$3)",
             [familyRoot.id, childA.id, childB.id],
+          )
+        ).rows,
+      ).toHaveLength(0);
+    });
+    it("persists daily metadata, inherits it across a family and preserves it for legacy clients", async () => {
+      await asUser(A);
+      const daily = {
+        ...newTask(),
+        title: "Daily root",
+        task_kind: "daily" as const,
+        daily_urgency: "immediate" as const,
+        show_on_timeline: false,
+        assigned_by: "Supervisor",
+      };
+      const dailyChild = {
+        ...newTask(),
+        title: "Daily child",
+        parent_id: daily.id,
+        health_status: "blocked" as const,
+      };
+      await save(daily);
+      await save(dailyChild);
+      const fields = "task_kind,daily_urgency,show_on_timeline,assigned_by";
+      const rows = (
+        await db.query(
+          `select ${fields} from public.tasks where id=$1 or parent_id=$1`,
+          [daily.id],
+        )
+      ).rows;
+      expect(rows).toHaveLength(2);
+      for (const row of rows)
+        expect(row).toEqual({
+          task_kind: "daily",
+          daily_urgency: "immediate",
+          show_on_timeline: false,
+          assigned_by: "Supervisor",
+        });
+      const updated = {
+        ...daily,
+        daily_urgency: "today" as const,
+        show_on_timeline: true,
+        assigned_by: "Team lead",
+      };
+      await save(updated);
+      expect(
+        (
+          await db.query(`select ${fields} from public.tasks where id=$1`, [
+            dailyChild.id,
+          ])
+        ).rows[0],
+      ).toEqual({
+        task_kind: "daily",
+        daily_urgency: "today",
+        show_on_timeline: true,
+        assigned_by: "Team lead",
+      });
+      const legacy = { ...daily } as Record<string, unknown>;
+      for (const key of [
+        "task_kind",
+        "daily_urgency",
+        "show_on_timeline",
+        "assigned_by",
+      ])
+        delete legacy[key];
+      legacy.title = "Legacy rename";
+      await db.query("select public.save_task($1::jsonb)", [
+        JSON.stringify(legacy),
+      ]);
+      expect(
+        (
+          await db.query(`select ${fields} from public.tasks where id=$1`, [
+            daily.id,
+          ])
+        ).rows[0],
+      ).toEqual({
+        task_kind: "daily",
+        daily_urgency: "today",
+        show_on_timeline: true,
+        assigned_by: "Team lead",
+      });
+      const wrongKind = {
+        ...updated,
+        task_kind: "project" as const,
+        daily_urgency: null,
+      };
+      await expect(save(wrongKind)).rejects.toThrow(/kind/);
+      const wrongUrgency = { ...updated, daily_urgency: "later" };
+      await expect(save(wrongUrgency as typeof updated)).rejects.toThrow();
+      const longAssigner = { ...updated, assigned_by: "x".repeat(121) };
+      await expect(save(longAssigner)).rejects.toThrow();
+      await asUser(B);
+      expect(
+        (
+          await db.query(
+            `select ${fields} from public.tasks where id=$1 or parent_id=$1`,
+            [daily.id],
+          )
+        ).rows,
+      ).toHaveLength(0);
+      await expect(save(updated)).rejects.toThrow();
+      const foreign = { ...dailyChild, id: crypto.randomUUID() };
+      await expect(save(foreign)).rejects.toThrow(/parent/i);
+      await asUser(A);
+      await save({ ...dailyChild, status: "completed" });
+      const first = (
+        await db.query(
+          "select status,completed_at,actual_end from public.tasks where id=$1",
+          [daily.id],
+        )
+      ).rows[0] as Record<string, unknown>;
+      expect(first.status).toBe("completed");
+      expect(first.completed_at).toBeTruthy();
+      await save({
+        ...dailyChild,
+        status: "in_progress",
+        health_status: "on_track",
+      });
+      const reopened = (
+        await db.query(
+          "select status,health_status,completed_at,actual_end from public.tasks where id=$1",
+          [daily.id],
+        )
+      ).rows[0];
+      expect(reopened).toMatchObject({
+        status: "in_progress",
+        health_status: "on_track",
+        completed_at: null,
+        actual_end: first.actual_end,
+      });
+      await save({ ...dailyChild, status: "completed" });
+      const second = (
+        await db.query(
+          "select completed_at,actual_end from public.tasks where id=$1",
+          [daily.id],
+        )
+      ).rows[0] as Record<string, unknown>;
+      expect(
+        new Date(String(second.completed_at)).getTime(),
+      ).toBeGreaterThanOrEqual(new Date(String(first.completed_at)).getTime());
+      expect(second.actual_end).toEqual(first.actual_end);
+      await db.query(
+        "update public.tasks set completed_at='2000-01-01' where id=$1",
+        [daily.id],
+      );
+      expect(
+        (
+          await db.query("select completed_at from public.tasks where id=$1", [
+            daily.id,
+          ])
+        ).rows[0],
+      ).toEqual({ completed_at: second.completed_at });
+      await db.query("delete from public.tasks where id=$1", [daily.id]);
+      expect(
+        (
+          await db.query(
+            "select id from public.tasks where id=$1 or parent_id=$1",
+            [daily.id],
           )
         ).rows,
       ).toHaveLength(0);
